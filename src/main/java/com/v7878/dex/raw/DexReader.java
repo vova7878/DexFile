@@ -1403,8 +1403,9 @@ public final class DexReader implements DexReaderCache {
                 code.tries(), debug_info == null ? List.of() : debug_info.items());
     }
 
-    private List<Parameter> toParamaterList(List<String> names, List<TypeId> types,
-                                            List<NavigableSet<Annotation>> annotations_map) {
+    public static List<Parameter> buildParamaterList(
+            List<String> names, List<TypeId> types,
+            List<NavigableSet<Annotation>> annotations_map) {
         int types_size = types.size();
         int annotations_size = annotations_map.size();
         List<Parameter> out = new ArrayList<>(types.size());
@@ -1482,7 +1483,7 @@ public final class DexReader implements DexReaderCache {
             } else {
                 debug_info = code.debug_info();
             }
-            List<Parameter> parameters = toParamaterList(
+            List<Parameter> parameters = buildParamaterList(
                     debug_info == null ? null : debug_info.parameter_names(),
                     id.getParameterTypes(), parameter_annotations.get(index, List.of()));
             MethodImplementation implementation = toImplementation(code, debug_info);

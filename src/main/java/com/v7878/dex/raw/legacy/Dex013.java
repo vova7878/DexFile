@@ -352,19 +352,15 @@ public class Dex013 {
                 annotations.add(Annotation.Throws(reader.getTypeList(throws_list_off)));
             }
 
-            var parameter_types = mid.getParameterTypes();
-            var parameter_annotation_list = parameter_annotations.get(method_idx, List.of());
-            var parameters = new ArrayList<Parameter>(parameter_types.size());
-            for (int j = 0; j < parameter_types.size(); j++) {
-                var parameter_annotation_set = j < parameter_annotation_list.size() ?
-                        parameter_annotation_list.get(j) : Collections.<Annotation>emptyNavigableSet();
-                parameters.add(Parameter.of(parameter_types.get(j), null, parameter_annotation_set));
-            }
-
             var code = code_off == NO_OFFSET ? null :
                     (!reader.options().hasMethodBodies() ?
                             CodeItem.EMPTY : readCodeItem(reader, mid, code_off));
             var debug_info = code == null ? null : code.debug_info();
+
+            var parameters = DexReader.buildParamaterList(
+                    debug_info == null ? null : debug_info.parameter_names(),
+                    mid.getParameterTypes(), parameter_annotations.get(method_idx, List.of()));
+
             list.add(MethodDef.of(mid.getName(), mid.getReturnType(), parameters,
                     access_flags, 0, DexReader.toImplementation(code, debug_info), annotations));
         }
