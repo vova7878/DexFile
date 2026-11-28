@@ -305,6 +305,7 @@ public class Dex009 {
         int virtual_methods_off = in.readSmallUInt();
 
         TypeId clazz = reader.getType(class_idx);
+        reader.checkOdexClassFlags(index, clazz, access_flags);
         TypeId superclass = superclass_idx == NO_INDEX ?
                 null : reader.getType(superclass_idx);
         List<TypeId> interfaces = interfaces_off == NO_OFFSET ?

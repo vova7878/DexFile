@@ -67,10 +67,6 @@ import static com.v7878.dex.DexOffsets.TRY_ITEM_SIZE;
 import static com.v7878.dex.DexOffsets.TYPE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.TYPE_LIST_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.headerSize;
-import static com.v7878.dex.DexVersion.DEX007;
-import static com.v7878.dex.DexVersion.DEX009;
-import static com.v7878.dex.DexVersion.DEX012;
-import static com.v7878.dex.DexVersion.DEX013;
 import static com.v7878.dex.raw.CompactDexConstants.kDebugElementsPerIndex;
 import static com.v7878.dex.raw.CompactDexConstants.kFlagPreHeaderInsSize;
 import static com.v7878.dex.raw.CompactDexConstants.kFlagPreHeaderInsnsSize;
@@ -318,7 +314,7 @@ public class DexWriter implements StringIndexer {
         this.shared_data = shared_data;
 
         var version = version();
-        if (version == DEX013 || version == DEX012 || version == DEX009 || version == DEX007) {
+        if (version.isMilestone()) {
             // TODO
             throw new IllegalArgumentException("Unsupported dex version: " + version);
         }

@@ -137,10 +137,6 @@ import static com.v7878.dex.DexOffsets.TYPE_COUNT_OFFSET;
 import static com.v7878.dex.DexOffsets.TYPE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.TYPE_START_OFFSET;
 import static com.v7878.dex.DexOffsets.headerSize;
-import static com.v7878.dex.DexVersion.DEX007;
-import static com.v7878.dex.DexVersion.DEX009;
-import static com.v7878.dex.DexVersion.DEX012;
-import static com.v7878.dex.DexVersion.DEX013;
 import static com.v7878.dex.raw.CompactDexConstants.kDebugElementsPerIndex;
 import static com.v7878.dex.raw.CompactDexConstants.kFlagPreHeaderInsSize;
 import static com.v7878.dex.raw.CompactDexConstants.kFlagPreHeaderInsnsSize;
@@ -153,6 +149,7 @@ import static com.v7878.dex.raw.CompactDexConstants.kOutsSizeShift;
 import static com.v7878.dex.raw.CompactDexConstants.kRegistersSizeShift;
 import static com.v7878.dex.raw.CompactDexConstants.kTriesSizeSizeShift;
 import static com.v7878.dex.util.Checks.checkIndex;
+import static com.v7878.dex.util.Checks.shouldNotReachHere;
 
 import com.v7878.collections.IntMap;
 import com.v7878.dex.AnnotationVisibility;
@@ -340,7 +337,7 @@ public final class DexReader implements DexReaderCache {
                     main_buffer.size(), header_offset + header_size, version));
         }
 
-        if (version != DEX013 && version != DEX012 && version != DEX009 && version != DEX007) {
+        if (!version.isMilestone()) {
             int endian_tag = mainAt(header_offset + ENDIAN_TAG_OFFSET).readInt();
             switch (endian_tag) {
                 case ENDIAN_CONSTANT -> { /* ok */ }
@@ -388,15 +385,14 @@ public final class DexReader implements DexReaderCache {
         }
 
         // The link section must be zero or in-bounds
-        if (version != DEX013 && version != DEX012 && version != DEX009 && version != DEX007) {
+        if (!version.isMilestone()) {
             checkHeaderSection("link",
                     mainAt(header_offset + LINK_START_OFFSET).readSmallUInt(),
                     mainAt(header_offset + LINK_SIZE_OFFSET).readSmallUInt(),
                     header_offset, header_size);
-            // TODO: check the link section for dex009 and dex013
+            // TODO: check the link section for milestone versions
         }
-        if (!version.isCompact() && !version.isDexContainer()
-                && version != DEX013 && version != DEX012 && version != DEX009 && version != DEX007) {
+        if (!version.isCompact() && !version.isDexContainer() && !version.isMilestone()) {
             checkHeaderSection("data",
                     mainAt(header_offset + DATA_START_OFFSET).readSmallUInt(),
                     mainAt(header_offset + DATA_SIZE_OFFSET).readSmallUInt(),
@@ -584,7 +580,7 @@ public final class DexReader implements DexReaderCache {
             }
         }
 
-        if (version == DEX013 || version == DEX012 || version == DEX009 || version == DEX007) {
+        if (version.isMilestone()) {
             map_items = Collections.emptyList();
             method_handle_section = Collections.emptyList();
             callsite_section = Collections.emptyList();
@@ -805,25 +801,21 @@ public final class DexReader implements DexReaderCache {
     }
 
     private List<TypeId> readTypeList(int offset) {
-        if (version == DEX013) {
-            return Dex013.readTypeList(this, offset);
-        }
-        if (version == DEX012) {
-            return Dex012.readTypeList(this, offset);
-        }
-        if (version == DEX009) {
-            return Dex009.readTypeList(this, offset);
-        }
-        if (version == DEX007) {
-            return Dex007.readTypeList(this, offset);
-        }
-        var in = dataAt(offset);
-        int size = in.readSmallUInt();
-        var out = new ArrayList<TypeId>(size);
-        for (int i = 0; i < size; i++) {
-            out.add(i, getType(in.readUShort()));
-        }
-        return Collections.unmodifiableList(out);
+        return switch (version) {
+            case DEX013 -> Dex013.readTypeList(this, offset);
+            case DEX012 -> Dex012.readTypeList(this, offset);
+            case DEX009 -> Dex009.readTypeList(this, offset);
+            case DEX007 -> Dex007.readTypeList(this, offset);
+            default -> {
+                var in = dataAt(offset);
+                int size = in.readSmallUInt();
+                var out = new ArrayList<TypeId>(size);
+                for (int i = 0; i < size; i++) {
+                    out.add(i, getType(in.readUShort()));
+                }
+                yield Collections.unmodifiableList(out);
+            }
+        };
     }
 
     public List<TypeId> getTypeList(int offset) {
@@ -926,16 +918,17 @@ public final class DexReader implements DexReaderCache {
     }
 
     private Annotation readAnnotation(int offset) {
-        if (version == DEX013) {
-            return Dex013.readAnnotation(this, offset);
-        }
-        if (version == DEX012) {
-            return Dex012.readAnnotation(this, offset);
-        }
-        var in = dataAt(offset);
-        var visibility = AnnotationVisibility.of(in.readUByte());
-        var encoded_annotation = readEncodedAnnotation(in);
-        return Annotation.of(visibility, encoded_annotation);
+        return switch (version) {
+            case DEX013 -> Dex013.readAnnotation(this, offset);
+            case DEX012 -> Dex012.readAnnotation(this, offset);
+            case DEX009, DEX007 -> throw shouldNotReachHere();
+            default -> {
+                var in = dataAt(offset);
+                var visibility = AnnotationVisibility.of(in.readUByte());
+                var encoded_annotation = readEncodedAnnotation(in);
+                yield Annotation.of(visibility, encoded_annotation);
+            }
+        };
     }
 
     public Annotation getAnnotation(int offset) {
@@ -995,27 +988,28 @@ public final class DexReader implements DexReaderCache {
     }
 
     private AnnotationDirectory readAnnotationDirectory(int offset) {
-        if (version == DEX013) {
-            return Dex013.readAnnotationDirectory(this, offset);
-        }
-        if (version == DEX012) {
-            return Dex012.readAnnotationDirectory(this, offset);
-        }
-        var in = dataAt(offset);
-        int class_annotations_off = in.readSmallUInt();
-        int fields_size = in.readSmallUInt();
-        int methods_size = in.readSmallUInt();
-        int parameters_size = in.readSmallUInt();
-        NavigableSet<Annotation> class_annotations = class_annotations_off == NO_OFFSET ?
-                Collections.emptyNavigableSet() : getAnnotationSet(class_annotations_off);
-        IntMap<NavigableSet<Annotation>> field_annotations = fields_size == 0 ?
-                IntMap.empty() : readAnnotationSetMap(in, fields_size);
-        IntMap<NavigableSet<Annotation>> method_annotations = methods_size == 0 ?
-                IntMap.empty() : readAnnotationSetMap(in, methods_size);
-        IntMap<List<NavigableSet<Annotation>>> parameter_annotations = parameters_size == 0 ?
-                IntMap.empty() : readAnnotationSetListMap(in, parameters_size);
-        return new AnnotationDirectory(class_annotations, field_annotations,
-                method_annotations, parameter_annotations);
+        return switch (version) {
+            case DEX013 -> Dex013.readAnnotationDirectory(this, offset);
+            case DEX012 -> Dex012.readAnnotationDirectory(this, offset);
+            case DEX009, DEX007 -> throw shouldNotReachHere();
+            default -> {
+                var in = dataAt(offset);
+                int class_annotations_off = in.readSmallUInt();
+                int fields_size = in.readSmallUInt();
+                int methods_size = in.readSmallUInt();
+                int parameters_size = in.readSmallUInt();
+                NavigableSet<Annotation> class_annotations = class_annotations_off == NO_OFFSET ?
+                        Collections.emptyNavigableSet() : getAnnotationSet(class_annotations_off);
+                IntMap<NavigableSet<Annotation>> field_annotations = fields_size == 0 ?
+                        IntMap.empty() : readAnnotationSetMap(in, fields_size);
+                IntMap<NavigableSet<Annotation>> method_annotations = methods_size == 0 ?
+                        IntMap.empty() : readAnnotationSetMap(in, methods_size);
+                IntMap<List<NavigableSet<Annotation>>> parameter_annotations = parameters_size == 0 ?
+                        IntMap.empty() : readAnnotationSetListMap(in, parameters_size);
+                yield new AnnotationDirectory(class_annotations, field_annotations,
+                        method_annotations, parameter_annotations);
+            }
+        };
     }
 
     public AnnotationDirectory getAnnotationDirectory(int offset) {
@@ -1051,21 +1045,17 @@ public final class DexReader implements DexReaderCache {
     }
 
     private String readString(int index, int offset) {
-        if (version == DEX013) {
-            return Dex013.readString(this, index, offset);
-        }
-        if (version == DEX012) {
-            return Dex012.readString(this, index, offset);
-        }
-        if (version == DEX009) {
-            return Dex009.readString(this, index, offset);
-        }
-        if (version == DEX007) {
-            return Dex007.readString(this, index, offset);
-        }
-        var in = mainAt(offset);
-        int data_offset = in.readSmallUInt();
-        return dataAt(data_offset).readMUTF8();
+        return switch (version) {
+            case DEX013 -> Dex013.readString(this, index, offset);
+            case DEX012 -> Dex012.readString(this, index, offset);
+            case DEX009 -> Dex009.readString(this, index, offset);
+            case DEX007 -> Dex007.readString(this, index, offset);
+            default -> {
+                var in = mainAt(offset);
+                int data_offset = in.readSmallUInt();
+                yield dataAt(data_offset).readMUTF8();
+            }
+        };
     }
 
     @Override
@@ -1074,14 +1064,14 @@ public final class DexReader implements DexReaderCache {
     }
 
     private TypeId readTypeId(int index, int offset) {
-        if (version == DEX009) {
-            return Dex009.readTypeId(this, index, offset);
-        }
-        if (version == DEX007) {
-            return Dex007.readTypeId(this, index, offset);
-        }
-        var descriptor = getString(mainAt(offset).readSmallUInt());
-        return TypeId.of(descriptor);
+        return switch (version) {
+            case DEX009 -> Dex009.readTypeId(this, index, offset);
+            case DEX007 -> Dex007.readTypeId(this, index, offset);
+            default -> {
+                var descriptor = getString(mainAt(offset).readSmallUInt());
+                yield TypeId.of(descriptor);
+            }
+        };
     }
 
     @Override
@@ -1090,23 +1080,19 @@ public final class DexReader implements DexReaderCache {
     }
 
     private FieldId readFieldId(int index, int offset) {
-        if (version == DEX013) {
-            return Dex013.readFieldId(this, index, offset);
-        }
-        if (version == DEX012) {
-            return Dex012.readFieldId(this, index, offset);
-        }
-        if (version == DEX009) {
-            return Dex009.readFieldId(this, index, offset);
-        }
-        if (version == DEX007) {
-            return Dex007.readFieldId(this, index, offset);
-        }
-        var in = mainAt(offset);
-        var declaring_class = getType(in.readUShort());
-        var type = getType(in.readUShort());
-        var name = getString(in.readSmallUInt());
-        return FieldId.of(declaring_class, name, type);
+        return switch (version) {
+            case DEX013 -> Dex013.readFieldId(this, index, offset);
+            case DEX012 -> Dex012.readFieldId(this, index, offset);
+            case DEX009 -> Dex009.readFieldId(this, index, offset);
+            case DEX007 -> Dex007.readFieldId(this, index, offset);
+            default -> {
+                var in = mainAt(offset);
+                var declaring_class = getType(in.readUShort());
+                var type = getType(in.readUShort());
+                var name = getString(in.readSmallUInt());
+                yield FieldId.of(declaring_class, name, type);
+            }
+        };
     }
 
     @Override
@@ -1130,23 +1116,19 @@ public final class DexReader implements DexReaderCache {
     }
 
     private MethodId readMethodId(int index, int offset) {
-        if (version == DEX013) {
-            return Dex013.readMethodId(this, index, offset);
-        }
-        if (version == DEX012) {
-            return Dex012.readMethodId(this, index, offset);
-        }
-        if (version == DEX009) {
-            return Dex009.readMethodId(this, index, offset);
-        }
-        if (version == DEX007) {
-            return Dex007.readMethodId(this, index, offset);
-        }
-        var in = mainAt(offset);
-        var declaring_class = getType(in.readUShort());
-        var proto = getProto(in.readUShort());
-        var name = getString(in.readSmallUInt());
-        return MethodId.of(declaring_class, name, proto);
+        return switch (version) {
+            case DEX013 -> Dex013.readMethodId(this, index, offset);
+            case DEX012 -> Dex012.readMethodId(this, index, offset);
+            case DEX009 -> Dex009.readMethodId(this, index, offset);
+            case DEX007 -> Dex007.readMethodId(this, index, offset);
+            default -> {
+                var in = mainAt(offset);
+                var declaring_class = getType(in.readUShort());
+                var proto = getProto(in.readUShort());
+                var name = getString(in.readSmallUInt());
+                yield MethodId.of(declaring_class, name, proto);
+            }
+        };
     }
 
     @Override
@@ -1626,7 +1608,7 @@ public final class DexReader implements DexReaderCache {
      * class_def flags outside kAccJavaFlagsMask, so they are accepted only
      * when the target is Dalvik and odex instructions are expected.
      */
-    private void checkOdexClassFlags(int index, TypeId type, int access_flags) {
+    public void checkOdexClassFlags(int index, TypeId type, int access_flags) {
         int odex_flags = access_flags & (ACC_VERIFIED | ACC_OPTIMIZED);
         if (odex_flags == 0 || (options.isTargetForDalvik() && options.hasOdexInstructions())) {
             return;
@@ -1674,67 +1656,52 @@ public final class DexReader implements DexReaderCache {
         return (ClassDefHeader) DexReaderCache.super.getClassHeader(index);
     }
 
-    /**
-     * Legacy readers parse access_flags themselves, so the gate is applied
-     * to the class they return; the standard path is checked when its
-     * header is read.
-     */
-    private ClassDef checkOdexClassFlags(int index, ClassDef value) {
-        checkOdexClassFlags(index, value.getType(), value.getAccessFlags());
-        return value;
-    }
-
     private ClassDef readClassDef(int index, int offset) {
-        if (version == DEX013) {
-            return checkOdexClassFlags(index, Dex013.readClassDef(this, index, offset));
-        }
-        if (version == DEX012) {
-            return checkOdexClassFlags(index, Dex012.readClassDef(this, index, offset));
-        }
-        if (version == DEX009) {
-            return checkOdexClassFlags(index, Dex009.readClassDef(this, index, offset));
-        }
-        if (version == DEX007) {
-            return checkOdexClassFlags(index, Dex007.readClassDef(this, index, offset));
-        }
+        return switch (version) {
+            case DEX013 -> Dex013.readClassDef(this, index, offset);
+            case DEX012 -> Dex012.readClassDef(this, index, offset);
+            case DEX009 -> Dex009.readClassDef(this, index, offset);
+            case DEX007 -> Dex007.readClassDef(this, index, offset);
+            default -> {
+                var pre_def = getClassHeader(index);
 
-        var pre_def = getClassHeader(index);
+                var clazz = pre_def.type();
+                var access_flags = pre_def.access_flags();
+                var superclass = pre_def.superclass();
+                var interfaces = pre_def.interfaces();
+                var source_file = pre_def.source_file();
+                var annotations = pre_def.annotations();
+                var class_data_off = pre_def.class_data_off();
+                var static_values = pre_def.static_values();
 
-        var clazz = pre_def.type();
-        var access_flags = pre_def.access_flags();
-        var superclass = pre_def.superclass();
-        var interfaces = pre_def.interfaces();
-        var source_file = pre_def.source_file();
-        var annotations = pre_def.annotations();
-        var class_data_off = pre_def.class_data_off();
-        var static_values = pre_def.static_values();
+                List<FieldDef> static_fields = null;
+                List<FieldDef> instance_fields = null;
+                List<MethodDef> direct_methods = null;
+                List<MethodDef> virtual_methods = null;
 
-        List<FieldDef> static_fields = null;
-        List<FieldDef> instance_fields = null;
-        List<MethodDef> direct_methods = null;
-        List<MethodDef> virtual_methods = null;
+                if (class_data_off != NO_OFFSET) {
+                    RandomInput class_data = dataAt(class_data_off);
+                    int static_fields_size = class_data.readSmallULeb128();
+                    int instance_fields_size = class_data.readSmallULeb128();
+                    int direct_methods_size = class_data.readSmallULeb128();
+                    int virtual_methods_size = class_data.readSmallULeb128();
+                    var hiddenapi = getHiddenApiIterator(index);
+                    static_fields = readFieldDefList(class_data, static_fields_size,
+                            hiddenapi, annotations.field_annotations(), static_values, true);
+                    instance_fields = readFieldDefList(class_data, instance_fields_size,
+                            hiddenapi, annotations.field_annotations(), null, false);
+                    direct_methods = readMethodDefList(class_data, direct_methods_size, hiddenapi,
+                            annotations.method_annotations(), annotations.parameter_annotations());
+                    virtual_methods = readMethodDefList(class_data, virtual_methods_size, hiddenapi,
+                            annotations.method_annotations(), annotations.parameter_annotations());
+                }
 
-        if (class_data_off != NO_OFFSET) {
-            RandomInput class_data = dataAt(class_data_off);
-            int static_fields_size = class_data.readSmallULeb128();
-            int instance_fields_size = class_data.readSmallULeb128();
-            int direct_methods_size = class_data.readSmallULeb128();
-            int virtual_methods_size = class_data.readSmallULeb128();
-            var hiddenapi = getHiddenApiIterator(index);
-            static_fields = readFieldDefList(class_data, static_fields_size,
-                    hiddenapi, annotations.field_annotations(), static_values, true);
-            instance_fields = readFieldDefList(class_data, instance_fields_size,
-                    hiddenapi, annotations.field_annotations(), null, false);
-            direct_methods = readMethodDefList(class_data, direct_methods_size, hiddenapi,
-                    annotations.method_annotations(), annotations.parameter_annotations());
-            virtual_methods = readMethodDefList(class_data, virtual_methods_size, hiddenapi,
-                    annotations.method_annotations(), annotations.parameter_annotations());
-        }
-
-        return ClassDef.raw(clazz, access_flags, superclass, interfaces, source_file,
-                MemberUtils.mergeFields(static_fields, instance_fields),
-                MemberUtils.mergeMethods(direct_methods, virtual_methods),
-                annotations.class_annotations());
+                yield ClassDef.raw(clazz, access_flags, superclass, interfaces, source_file,
+                        MemberUtils.mergeFields(static_fields, instance_fields),
+                        MemberUtils.mergeMethods(direct_methods, virtual_methods),
+                        annotations.class_annotations());
+            }
+        };
     }
 
     @Override

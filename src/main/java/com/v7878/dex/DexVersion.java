@@ -89,6 +89,10 @@ public enum DexVersion {
         return this != CDEX001 && this != DEX036;
     }
 
+    public boolean isMilestone() {
+        return this == DEX007 || this == DEX009 || this == DEX012 || this == DEX013;
+    }
+
     public static DexVersion forApi(int api) {
         for (DexVersion version : values()) {
             if (version.isStandard() && api >= version.minApi) {

@@ -84,7 +84,7 @@ public final class DexOffsets {
     public static final int DEBUG_INFO_OFFSETS_TABLE_OFFSET = 120;
     public static final int DEBUG_INFO_BASE_OFFSET = 124;
 
-    // m5 constants
+    // m5 constants (dex 013)
     public static final int M5_HEADER_SIZE = 0x7c;
     public static final int M5_STRING_COUNT_OFFSET = 0x30;
     public static final int M5_STRING_START_OFFSET = 0x34;
@@ -107,32 +107,7 @@ public final class DexOffsets {
     public static final int M5_STATIC_FIELD_DEF_ALIGNMENT = 8;
     public static final int M5_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
 
-    // m3 constants
-    public static final int M3_HEADER_SIZE = 0x5c;
-    public static final int M3_STRING_COUNT_OFFSET = 0x30;
-    public static final int M3_STRING_START_OFFSET = 0x34;
-    public static final int M3_TYPE_COUNT_OFFSET = 0x3c;
-    public static final int M3_TYPE_START_OFFSET = 0x40;
-    public static final int M3_FIELD_COUNT_OFFSET = 0x44;
-    public static final int M3_FIELD_START_OFFSET = 0x48;
-    public static final int M3_METHOD_COUNT_OFFSET = 0x4c;
-    public static final int M3_METHOD_START_OFFSET = 0x50;
-    public static final int M3_CLASS_COUNT_OFFSET = 0x54;
-    public static final int M3_CLASS_START_OFFSET = 0x58;
-
-    // m3 dex element sizes
-    public static final int M3_STRING_ID_SIZE = 8;
-    public static final int M3_FIELD_ID_SIZE = 12;
-    public static final int M3_METHOD_ID_SIZE = 12;
-    public static final int M3_CLASS_DEF_SIZE = 32;
-
-    // m3 dex element alignments
-    public static final int M3_STATIC_FIELD_DEF_ALIGNMENT = 8;
-    public static final int M3_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
-
-    // m4 constants (dex 012): every field of the m5 layout at the
-    // same offsets — the header, the id tables, the class definition and
-    // the four data areas are identical; only the magic differs
+    // m4 constants (dex 012)
     public static final int M4_HEADER_SIZE = 0x7c;
     public static final int M4_STRING_COUNT_OFFSET = 0x30;
     public static final int M4_STRING_START_OFFSET = 0x34;
@@ -155,9 +130,30 @@ public final class DexOffsets {
     public static final int M4_STATIC_FIELD_DEF_ALIGNMENT = 8;
     public static final int M4_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
 
-    // m1 constants (dex 007): the header and the id tables have the
-    // m3 layout; the data area is uniformly 4-aligned, so the static
-    // field list needs no padding and its items are only 4-aligned
+    // m3+m2 constants (dex 009)
+    public static final int M3_HEADER_SIZE = 0x5c;
+    public static final int M3_STRING_COUNT_OFFSET = 0x30;
+    public static final int M3_STRING_START_OFFSET = 0x34;
+    public static final int M3_TYPE_COUNT_OFFSET = 0x3c;
+    public static final int M3_TYPE_START_OFFSET = 0x40;
+    public static final int M3_FIELD_COUNT_OFFSET = 0x44;
+    public static final int M3_FIELD_START_OFFSET = 0x48;
+    public static final int M3_METHOD_COUNT_OFFSET = 0x4c;
+    public static final int M3_METHOD_START_OFFSET = 0x50;
+    public static final int M3_CLASS_COUNT_OFFSET = 0x54;
+    public static final int M3_CLASS_START_OFFSET = 0x58;
+
+    // m3+m2 dex element sizes
+    public static final int M3_STRING_ID_SIZE = 8;
+    public static final int M3_FIELD_ID_SIZE = 12;
+    public static final int M3_METHOD_ID_SIZE = 12;
+    public static final int M3_CLASS_DEF_SIZE = 32;
+
+    // m3+m2 dex element alignments
+    public static final int M3_STATIC_FIELD_DEF_ALIGNMENT = 8;
+    public static final int M3_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
+
+    // m1 constants (dex 007)
     public static final int M1_HEADER_SIZE = 0x5c;
     public static final int M1_STRING_COUNT_OFFSET = 0x30;
     public static final int M1_STRING_START_OFFSET = 0x34;
