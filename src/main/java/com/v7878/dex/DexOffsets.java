@@ -11,8 +11,10 @@ public final class DexOffsets {
 
     public static int headerSize(DexVersion version) {
         return switch (version) {
+            case DEX007 -> M1_HEADER_SIZE;
             case DEX009 -> M3_HEADER_SIZE;
             case DEX013 -> M5_HEADER_SIZE;
+            case DEX012 -> M4_HEADER_SIZE;
             case CDEX001 -> COMPACT_HEADER_SIZE;
             case DEX041 -> DEXCONTAINER_HEADER_SIZE;
             default -> BASE_HEADER_SIZE;
@@ -127,4 +129,50 @@ public final class DexOffsets {
     // m3 dex element alignments
     public static final int M3_STATIC_FIELD_DEF_ALIGNMENT = 8;
     public static final int M3_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
+
+    // m4 constants (dex 012): every field of the m5 layout at the
+    // same offsets — the header, the id tables, the class definition and
+    // the four data areas are identical; only the magic differs
+    public static final int M4_HEADER_SIZE = 0x7c;
+    public static final int M4_STRING_COUNT_OFFSET = 0x30;
+    public static final int M4_STRING_START_OFFSET = 0x34;
+    public static final int M4_TYPE_COUNT_OFFSET = 0x3c;
+    public static final int M4_TYPE_START_OFFSET = 0x40;
+    public static final int M4_FIELD_COUNT_OFFSET = 0x44;
+    public static final int M4_FIELD_START_OFFSET = 0x48;
+    public static final int M4_METHOD_COUNT_OFFSET = 0x4c;
+    public static final int M4_METHOD_START_OFFSET = 0x50;
+    public static final int M4_CLASS_COUNT_OFFSET = 0x54;
+    public static final int M4_CLASS_START_OFFSET = 0x58;
+
+    // m4 dex element sizes
+    public static final int M4_STRING_ID_SIZE = 8;
+    public static final int M4_FIELD_ID_SIZE = 12;
+    public static final int M4_METHOD_ID_SIZE = 12;
+    public static final int M4_CLASS_DEF_SIZE = 36;
+
+    // m4 dex element alignments
+    public static final int M4_STATIC_FIELD_DEF_ALIGNMENT = 8;
+    public static final int M4_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
+
+    // m1 constants (dex 007): the header and the id tables have the
+    // m3 layout; the data area is uniformly 4-aligned, so the static
+    // field list needs no padding and its items are only 4-aligned
+    public static final int M1_HEADER_SIZE = 0x5c;
+    public static final int M1_STRING_COUNT_OFFSET = 0x30;
+    public static final int M1_STRING_START_OFFSET = 0x34;
+    public static final int M1_TYPE_COUNT_OFFSET = 0x3c;
+    public static final int M1_TYPE_START_OFFSET = 0x40;
+    public static final int M1_FIELD_COUNT_OFFSET = 0x44;
+    public static final int M1_FIELD_START_OFFSET = 0x48;
+    public static final int M1_METHOD_COUNT_OFFSET = 0x4c;
+    public static final int M1_METHOD_START_OFFSET = 0x50;
+    public static final int M1_CLASS_COUNT_OFFSET = 0x54;
+    public static final int M1_CLASS_START_OFFSET = 0x58;
+
+    // m1 dex element sizes
+    public static final int M1_STRING_ID_SIZE = 8;
+    public static final int M1_FIELD_ID_SIZE = 12;
+    public static final int M1_METHOD_ID_SIZE = 12;
+    public static final int M1_CLASS_DEF_SIZE = 32;
 }

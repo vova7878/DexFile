@@ -62,6 +62,20 @@ import static com.v7878.dex.DexOffsets.HEADER_OFF_OFFSET;
 import static com.v7878.dex.DexOffsets.HEADER_SIZE_OFFSET;
 import static com.v7878.dex.DexOffsets.LINK_SIZE_OFFSET;
 import static com.v7878.dex.DexOffsets.LINK_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_CLASS_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_CLASS_DEF_SIZE;
+import static com.v7878.dex.DexOffsets.M1_CLASS_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_FIELD_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_FIELD_ID_SIZE;
+import static com.v7878.dex.DexOffsets.M1_FIELD_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_METHOD_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_METHOD_ID_SIZE;
+import static com.v7878.dex.DexOffsets.M1_METHOD_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_STRING_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_STRING_ID_SIZE;
+import static com.v7878.dex.DexOffsets.M1_STRING_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_TYPE_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M1_TYPE_START_OFFSET;
 import static com.v7878.dex.DexOffsets.M3_CLASS_COUNT_OFFSET;
 import static com.v7878.dex.DexOffsets.M3_CLASS_DEF_SIZE;
 import static com.v7878.dex.DexOffsets.M3_CLASS_START_OFFSET;
@@ -76,6 +90,20 @@ import static com.v7878.dex.DexOffsets.M3_STRING_ID_SIZE;
 import static com.v7878.dex.DexOffsets.M3_STRING_START_OFFSET;
 import static com.v7878.dex.DexOffsets.M3_TYPE_COUNT_OFFSET;
 import static com.v7878.dex.DexOffsets.M3_TYPE_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_CLASS_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_CLASS_DEF_SIZE;
+import static com.v7878.dex.DexOffsets.M4_CLASS_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_FIELD_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_FIELD_ID_SIZE;
+import static com.v7878.dex.DexOffsets.M4_FIELD_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_METHOD_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_METHOD_ID_SIZE;
+import static com.v7878.dex.DexOffsets.M4_METHOD_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_STRING_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_STRING_ID_SIZE;
+import static com.v7878.dex.DexOffsets.M4_STRING_START_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_TYPE_COUNT_OFFSET;
+import static com.v7878.dex.DexOffsets.M4_TYPE_START_OFFSET;
 import static com.v7878.dex.DexOffsets.M5_CLASS_COUNT_OFFSET;
 import static com.v7878.dex.DexOffsets.M5_CLASS_DEF_SIZE;
 import static com.v7878.dex.DexOffsets.M5_CLASS_START_OFFSET;
@@ -109,7 +137,9 @@ import static com.v7878.dex.DexOffsets.TYPE_COUNT_OFFSET;
 import static com.v7878.dex.DexOffsets.TYPE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.TYPE_START_OFFSET;
 import static com.v7878.dex.DexOffsets.headerSize;
+import static com.v7878.dex.DexVersion.DEX007;
 import static com.v7878.dex.DexVersion.DEX009;
+import static com.v7878.dex.DexVersion.DEX012;
 import static com.v7878.dex.DexVersion.DEX013;
 import static com.v7878.dex.raw.CompactDexConstants.kDebugElementsPerIndex;
 import static com.v7878.dex.raw.CompactDexConstants.kFlagPreHeaderInsSize;
@@ -180,7 +210,9 @@ import com.v7878.dex.immutable.value.EncodedType;
 import com.v7878.dex.immutable.value.EncodedValue;
 import com.v7878.dex.io.RandomInput;
 import com.v7878.dex.io.ValueCoder;
+import com.v7878.dex.raw.legacy.Dex007;
 import com.v7878.dex.raw.legacy.Dex009;
+import com.v7878.dex.raw.legacy.Dex012;
 import com.v7878.dex.raw.legacy.Dex013;
 import com.v7878.dex.util.CachedFixedSizeList;
 import com.v7878.dex.util.MemberUtils;
@@ -308,7 +340,7 @@ public final class DexReader implements DexReaderCache {
                     main_buffer.size(), header_offset + header_size, version));
         }
 
-        if (version != DEX013 && version != DEX009) {
+        if (version != DEX013 && version != DEX012 && version != DEX009 && version != DEX007) {
             int endian_tag = mainAt(header_offset + ENDIAN_TAG_OFFSET).readInt();
             switch (endian_tag) {
                 case ENDIAN_CONSTANT -> { /* ok */ }
@@ -356,7 +388,7 @@ public final class DexReader implements DexReaderCache {
         }
 
         // The link section must be zero or in-bounds
-        if (version != DEX013 && version != DEX009) {
+        if (version != DEX013 && version != DEX012 && version != DEX009 && version != DEX007) {
             checkHeaderSection("link",
                     mainAt(header_offset + LINK_START_OFFSET).readSmallUInt(),
                     mainAt(header_offset + LINK_SIZE_OFFSET).readSmallUInt(),
@@ -364,7 +396,7 @@ public final class DexReader implements DexReaderCache {
             // TODO: check the link section for dex009 and dex013
         }
         if (!version.isCompact() && !version.isDexContainer()
-                && version != DEX013 && version != DEX009) {
+                && version != DEX013 && version != DEX012 && version != DEX009 && version != DEX007) {
             checkHeaderSection("data",
                     mainAt(header_offset + DATA_START_OFFSET).readSmallUInt(),
                     mainAt(header_offset + DATA_SIZE_OFFSET).readSmallUInt(),
@@ -392,6 +424,36 @@ public final class DexReader implements DexReaderCache {
         annotation_directory_cache = makeOffsetCache(this::readAnnotationDirectory);
 
         switch (version) {
+            case DEX007 -> {
+                code_cache = null;
+                string_section = makeSection("string_ids",
+                        mainAt(header_offset + M1_STRING_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M1_STRING_START_OFFSET).readSmallUInt(),
+                        M1_STRING_ID_SIZE, this::readString
+                );
+                type_section = makeSection("type_ids",
+                        mainAt(header_offset + M1_TYPE_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M1_TYPE_START_OFFSET).readSmallUInt(),
+                        TYPE_ID_SIZE, this::readTypeId
+                );
+                field_section = makeSection("field_ids",
+                        mainAt(header_offset + M1_FIELD_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M1_FIELD_START_OFFSET).readSmallUInt(),
+                        M1_FIELD_ID_SIZE, this::readFieldId
+                );
+                proto_section = Collections.emptyList();
+                method_section = makeSection("method_ids",
+                        mainAt(header_offset + M1_METHOD_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M1_METHOD_START_OFFSET).readSmallUInt(),
+                        M1_METHOD_ID_SIZE, this::readMethodId
+                );
+                class_header_section = Collections.emptyList();
+                class_section = makeSection("class_defs",
+                        mainAt(header_offset + M1_CLASS_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M1_CLASS_START_OFFSET).readSmallUInt(),
+                        M1_CLASS_DEF_SIZE, this::readClassDef
+                );
+            }
             case DEX009 -> {
                 code_cache = null;
                 string_section = makeSection("string_ids",
@@ -420,6 +482,36 @@ public final class DexReader implements DexReaderCache {
                         mainAt(header_offset + M3_CLASS_COUNT_OFFSET).readSmallUInt(),
                         mainAt(header_offset + M3_CLASS_START_OFFSET).readSmallUInt(),
                         M3_CLASS_DEF_SIZE, this::readClassDef
+                );
+            }
+            case DEX012 -> {
+                code_cache = null;
+                string_section = makeSection("string_ids",
+                        mainAt(header_offset + M4_STRING_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M4_STRING_START_OFFSET).readSmallUInt(),
+                        M4_STRING_ID_SIZE, this::readString
+                );
+                type_section = makeSection("type_ids",
+                        mainAt(header_offset + M4_TYPE_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M4_TYPE_START_OFFSET).readSmallUInt(),
+                        TYPE_ID_SIZE, this::readTypeId
+                );
+                field_section = makeSection("field_ids",
+                        mainAt(header_offset + M4_FIELD_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M4_FIELD_START_OFFSET).readSmallUInt(),
+                        M4_FIELD_ID_SIZE, this::readFieldId
+                );
+                proto_section = Collections.emptyList();
+                method_section = makeSection("method_ids",
+                        mainAt(header_offset + M4_METHOD_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M4_METHOD_START_OFFSET).readSmallUInt(),
+                        M4_METHOD_ID_SIZE, this::readMethodId
+                );
+                class_header_section = Collections.emptyList();
+                class_section = makeSection("class_defs",
+                        mainAt(header_offset + M4_CLASS_COUNT_OFFSET).readSmallUInt(),
+                        mainAt(header_offset + M4_CLASS_START_OFFSET).readSmallUInt(),
+                        M4_CLASS_DEF_SIZE, this::readClassDef
                 );
             }
             case DEX013 -> {
@@ -492,7 +584,7 @@ public final class DexReader implements DexReaderCache {
             }
         }
 
-        if (version == DEX013 || version == DEX009) {
+        if (version == DEX013 || version == DEX012 || version == DEX009 || version == DEX007) {
             map_items = Collections.emptyList();
             method_handle_section = Collections.emptyList();
             callsite_section = Collections.emptyList();
@@ -716,8 +808,14 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX013) {
             return Dex013.readTypeList(this, offset);
         }
+        if (version == DEX012) {
+            return Dex012.readTypeList(this, offset);
+        }
         if (version == DEX009) {
             return Dex009.readTypeList(this, offset);
+        }
+        if (version == DEX007) {
+            return Dex007.readTypeList(this, offset);
         }
         var in = dataAt(offset);
         int size = in.readSmallUInt();
@@ -831,6 +929,9 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX013) {
             return Dex013.readAnnotation(this, offset);
         }
+        if (version == DEX012) {
+            return Dex012.readAnnotation(this, offset);
+        }
         var in = dataAt(offset);
         var visibility = AnnotationVisibility.of(in.readUByte());
         var encoded_annotation = readEncodedAnnotation(in);
@@ -897,6 +998,9 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX013) {
             return Dex013.readAnnotationDirectory(this, offset);
         }
+        if (version == DEX012) {
+            return Dex012.readAnnotationDirectory(this, offset);
+        }
         var in = dataAt(offset);
         int class_annotations_off = in.readSmallUInt();
         int fields_size = in.readSmallUInt();
@@ -950,8 +1054,14 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX013) {
             return Dex013.readString(this, index, offset);
         }
+        if (version == DEX012) {
+            return Dex012.readString(this, index, offset);
+        }
         if (version == DEX009) {
             return Dex009.readString(this, index, offset);
+        }
+        if (version == DEX007) {
+            return Dex007.readString(this, index, offset);
         }
         var in = mainAt(offset);
         int data_offset = in.readSmallUInt();
@@ -967,6 +1077,9 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX009) {
             return Dex009.readTypeId(this, index, offset);
         }
+        if (version == DEX007) {
+            return Dex007.readTypeId(this, index, offset);
+        }
         var descriptor = getString(mainAt(offset).readSmallUInt());
         return TypeId.of(descriptor);
     }
@@ -980,8 +1093,14 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX013) {
             return Dex013.readFieldId(this, index, offset);
         }
+        if (version == DEX012) {
+            return Dex012.readFieldId(this, index, offset);
+        }
         if (version == DEX009) {
             return Dex009.readFieldId(this, index, offset);
+        }
+        if (version == DEX007) {
+            return Dex007.readFieldId(this, index, offset);
         }
         var in = mainAt(offset);
         var declaring_class = getType(in.readUShort());
@@ -1014,8 +1133,14 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX013) {
             return Dex013.readMethodId(this, index, offset);
         }
+        if (version == DEX012) {
+            return Dex012.readMethodId(this, index, offset);
+        }
         if (version == DEX009) {
             return Dex009.readMethodId(this, index, offset);
+        }
+        if (version == DEX007) {
+            return Dex007.readMethodId(this, index, offset);
         }
         var in = mainAt(offset);
         var declaring_class = getType(in.readUShort());
@@ -1563,8 +1688,14 @@ public final class DexReader implements DexReaderCache {
         if (version == DEX013) {
             return checkOdexClassFlags(index, Dex013.readClassDef(this, index, offset));
         }
+        if (version == DEX012) {
+            return checkOdexClassFlags(index, Dex012.readClassDef(this, index, offset));
+        }
         if (version == DEX009) {
             return checkOdexClassFlags(index, Dex009.readClassDef(this, index, offset));
+        }
+        if (version == DEX007) {
+            return checkOdexClassFlags(index, Dex007.readClassDef(this, index, offset));
         }
 
         var pre_def = getClassHeader(index);

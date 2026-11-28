@@ -5,7 +5,10 @@ public final class DexConstants {
     }
 
     public static final int API_M5 = 0;
-    public static final int API_M3 = -1;
+    public static final int API_M4 = -1;
+    public static final int API_M3 = -2;
+    public static final int API_M2 = -3;
+    public static final int API_M1 = -4;
 
     public static final int ENDIAN_CONSTANT = 0x12345678;
     public static final int REVERSE_ENDIAN_CONSTANT = 0x78563412;
@@ -146,6 +149,21 @@ public final class DexConstants {
     public static final int M5_DBG_LAST_SPECIAL = 0xff;
     public static final int M5_DBG_LINE_BASE = -4;
     public static final int M5_DBG_LINE_RANGE = 15;
+
+    // m4 debug byte code values
+
+    public static final int M4_DBG_END_SEQUENCE = 0x00;
+    public static final int M4_DBG_ADVANCE_PC = 0x01;
+    public static final int M4_DBG_ADVANCE_LINE = 0x02;
+    public static final int M4_DBG_START_LOCAL = 0x03;
+    public static final int M4_DBG_END_LOCAL = 0x04;
+    public static final int M4_DBG_RESTART_LOCAL = 0x05;
+    public static final int M4_DBG_SET_PROLOGUE_END = 0x06;
+    public static final int M4_DBG_SET_EPILOGUE_BEGIN = 0x07;
+    public static final int M4_DBG_FIRST_SPECIAL = 0x08;
+    public static final int M4_DBG_LAST_SPECIAL = 0xff;
+    public static final int M4_DBG_LINE_BASE = -4;
+    public static final int M4_DBG_LINE_RANGE = 15;
 
     // Dalvik verification error codes
 

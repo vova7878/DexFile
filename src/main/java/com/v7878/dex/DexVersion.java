@@ -1,6 +1,9 @@
 package com.v7878.dex;
 
+import static com.v7878.dex.DexConstants.API_M1;
+import static com.v7878.dex.DexConstants.API_M2;
 import static com.v7878.dex.DexConstants.API_M3;
+import static com.v7878.dex.DexConstants.API_M4;
 import static com.v7878.dex.DexConstants.API_M5;
 
 public enum DexVersion {
@@ -19,9 +22,12 @@ public enum DexVersion {
     DEX036(14, 20, 'd', 'e', 'x', '\n', '0', '3', '6', '\0'),
     DEX035(1, Integer.MAX_VALUE, 'd', 'e', 'x', '\n', '0', '3', '5', '\0'),
     // These versions of dex were used before Android 1.0 in
-    // milestones 3 and 5 and are the only known early versions of the dex format
+    // milestones 1 through 5 and are the only known early versions of the
+    // dex format; dex009 was carried over from m2 to m3 unchanged
     DEX013(API_M5, API_M5, 'd', 'e', 'x', '\n', '0', '1', '3', '\0'),
-    DEX009(API_M3, API_M3, 'd', 'e', 'x', '\n', '0', '0', '9', '\0'),
+    DEX012(API_M4, API_M4, 'd', 'e', 'x', '\n', '0', '1', '2', '\0'),
+    DEX009(API_M2, API_M3, 'd', 'e', 'x', '\n', '0', '0', '9', '\0'),
+    DEX007(API_M1, API_M1, 'd', 'e', 'x', '\n', '0', '0', '7', '\0'),
     // cdex is an internal file format that existed between API 28 and 35 inclusive
     CDEX001(28, 35, 'c', 'd', 'e', 'x', '0', '0', '1', '\0');
 

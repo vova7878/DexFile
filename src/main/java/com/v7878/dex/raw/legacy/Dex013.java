@@ -30,7 +30,6 @@ import com.v7878.dex.immutable.FieldDef;
 import com.v7878.dex.immutable.FieldId;
 import com.v7878.dex.immutable.MethodDef;
 import com.v7878.dex.immutable.MethodId;
-import com.v7878.dex.immutable.Parameter;
 import com.v7878.dex.immutable.ProtoId;
 import com.v7878.dex.immutable.TryBlock;
 import com.v7878.dex.immutable.TypeId;
@@ -221,7 +220,7 @@ public class Dex013 {
                 line[0] += in.readSLeb128();
                 yield true;
             }
-            case M5_DBG_START_LOCAL, M5_DBG_START_LOCAL_EXTENDED -> {
+            case M5_DBG_START_LOCAL -> {
                 int reg = in.readULeb128();
                 int name_idx = in.readULeb128() - 1;
                 String name = name_idx == NO_INDEX ?
@@ -233,12 +232,8 @@ public class Dex013 {
                 // that meant untyped null
                 var type = descriptor == null || "<null>".equals(descriptor) ?
                         null : TypeId.of(descriptor);
-                int signature_idx = opcode == M5_DBG_START_LOCAL ?
-                        NO_INDEX : in.readULeb128() - 1;
-                String signature = signature_idx == NO_INDEX ?
-                        null : reader.getString(signature_idx);
                 emit_address.run();
-                out.add(StartLocal.of(reg, name, type, signature));
+                out.add(StartLocal.of(reg, name, type, null));
                 yield true;
             }
             case M5_DBG_END_LOCAL -> {
@@ -263,14 +258,11 @@ public class Dex013 {
                 out.add(SetEpilogueBegin.INSTANCE);
                 yield true;
             }
-            case M5_DBG_SET_FILE -> {
-                int name_idx = in.readULeb128() - 1;
-                String name = name_idx == NO_INDEX ?
-                        null : reader.getString(name_idx);
-                emit_address.run();
-                out.add(SetFile.of(name));
-                yield true;
-            }
+            // The runtime reads these opcodes as operand-free no-ops:
+            // they were reserved and named but never implemented, and no
+            // file of the era carries them. Any bytes that follow belong
+            // to the next opcode.
+            case M5_DBG_START_LOCAL_EXTENDED, M5_DBG_SET_FILE -> true;
             default -> {
                 int adjopcode = opcode - M5_DBG_FIRST_SPECIAL;
                 address[0] += adjopcode / M5_DBG_LINE_RANGE;
@@ -286,7 +278,11 @@ public class Dex013 {
     public static DebugInfo readDebugInfo(DexReader reader, MethodId mid,
                                           String source_file, int offset) {
         var in = reader.dataAt(offset);
-        int line_start = in.readULeb128();
+        // The line start is a signed leb: the runtime reads it sign-extended
+        // and never clamps the line register. Files of the era carry
+        // non-negative values, for which the signed and unsigned encodings
+        // coincide.
+        int line_start = in.readSLeb128();
         List<String> parameter_names;
         {
             int parameters_size = mid.getParameterTypes().size();

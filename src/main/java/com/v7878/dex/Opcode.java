@@ -1,6 +1,9 @@
 package com.v7878.dex;
 
+import static com.v7878.dex.DexConstants.API_M2;
+import static com.v7878.dex.DexVersion.DEX007;
 import static com.v7878.dex.DexVersion.DEX009;
+import static com.v7878.dex.DexVersion.DEX012;
 import static com.v7878.dex.DexVersion.DEX013;
 import static com.v7878.dex.DexVersion.DEX035;
 import static com.v7878.dex.Format.ArrayPayload;
@@ -363,8 +366,8 @@ public enum Opcode {
 
     // legacy dex009 / dex013 odex opcodes
 
-    M_EXECUTE_INLINE(legacy(0xee, 0xee), "m-execute-inline", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
-    M_INVOKE_DIRECT_EMPTY(legacy(0xf0, 0xf0), "m-invoke-direct-empty", Format34c, regs4(), METHOD, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE | CAN_INITIALIZE_REFERENCE),
+    M_EXECUTE_INLINE(firstApi(legacy(0xee, 0xee), API_M2), "m-execute-inline", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
+    M_INVOKE_DIRECT_EMPTY(firstApi(legacy(0xf0, 0xf0), API_M2), "m-invoke-direct-empty", Format34c, regs4(), METHOD, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE | CAN_INITIALIZE_REFERENCE),
     M_INVOKE_VIRTUAL_QUICK(legacy(0xf8, 0xf8), "m-invoke-virtual-quick", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
     M_INVOKE_SUPER_QUICK(legacy(0xfa, 0xfa), "m-invoke-super-quick", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
 
@@ -842,7 +845,8 @@ public enum Opcode {
 
     /**
      * Returns the opcodes whose constraint contains {@code value} on at least one path for
-     * {@code dex}. The version is effectively split into three groups: dex009, dex013 and dex035+.
+     * {@code dex}. The version is effectively split into three groups: dex007 and dex009
+     * (which share one instruction set), dex012 and dex013 (which share one), and dex035+.
      */
     public static EnumSet<Opcode> candidates(int value, DexVersion dex) {
         var candidates = EnumSet.noneOf(Opcode.class);
@@ -855,9 +859,17 @@ public enum Opcode {
     }
 
     private static Constraint legacy(int dex009, int dex013) {
+        // dex007 shares the dex009 instruction set;
+        // dex012 shares the dex013 instruction set.
         return combine(
-                onlyDex(DEX013, value(dex013)),
-                onlyDex(DEX009, value(dex009))
+                combine(
+                        onlyDex(DEX013, value(dex013)),
+                        onlyDex(DEX012, value(dex013))
+                ),
+                combine(
+                        onlyDex(DEX009, value(dex009)),
+                        onlyDex(DEX007, value(dex009))
+                )
         );
     }
 
