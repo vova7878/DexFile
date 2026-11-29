@@ -47,7 +47,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.NavigableSet;
 
-public class Dex007 {
+public class Dex007Reader {
     public static List<TypeId> readTypeList(DexReader reader, int offset) {
         var in = reader.dataAt(offset);
         int size = in.readSmallUInt();

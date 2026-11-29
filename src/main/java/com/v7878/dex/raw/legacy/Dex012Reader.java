@@ -71,7 +71,7 @@ import java.util.List;
 import java.util.NavigableSet;
 import java.util.TreeSet;
 
-public class Dex012 {
+public class Dex012Reader {
     public static List<TypeId> readTypeList(DexReader reader, int offset) {
         var in = reader.dataAt(offset);
         int size = in.readSmallUInt();

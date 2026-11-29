@@ -2,6 +2,10 @@ package com.v7878.dex.builder;
 
 import static com.v7878.dex.Format.Format21t;
 import static com.v7878.dex.Format.Format22t;
+import static com.v7878.dex.Format.MPackedSwitchPayload;
+import static com.v7878.dex.Format.MSparseSwitchPayload;
+import static com.v7878.dex.Format.PackedSwitchPayload;
+import static com.v7878.dex.Format.SparseSwitchPayload;
 import static com.v7878.dex.Opcode.*;
 import static com.v7878.dex.util.Ids.BOOLEAN_TYPE;
 import static com.v7878.dex.util.Ids.BYTE_TYPE;
@@ -10,6 +14,7 @@ import static com.v7878.dex.util.Ids.DOUBLE_TYPE;
 import static com.v7878.dex.util.Ids.FLOAT_TYPE;
 import static com.v7878.dex.util.Ids.INT_TYPE;
 import static com.v7878.dex.util.Ids.LONG_TYPE;
+import static com.v7878.dex.util.Ids.OBJECT_GET_CLASS;
 import static com.v7878.dex.util.Ids.SHORT_TYPE;
 import static com.v7878.dex.util.Ids.VOID_TYPE;
 import static com.v7878.dex.util.MathUtils.hwidth32;
@@ -1742,35 +1747,56 @@ public final class CodeBuilder {
         return this;
     }
 
-    private void packed_switch_payload(int first_key, Object target, Object[] labels) {
-        int units = Preconditions.getPackedSwitchPayloadUnitCount(labels.length);
+    private CodeBuilder switch_payload_internal(Opcode op, Object anchor, IntMap<?> table) {
+        Preconditions.checkFormat(op, "SwitchPayload",
+                PackedSwitchPayload, SparseSwitchPayload,
+                MPackedSwitchPayload, MSparseSwitchPayload);
+        switch (op.format()) {
+            case PackedSwitchPayload, MPackedSwitchPayload -> {
+                if (table.size() <= 1) {
+                    break;
+                }
+                if (table.lastKey() - table.firstKey() == table.size() - 1) {
+                    break;
+                }
+                throw new IllegalArgumentException("Packed switch payload requires"
+                        + " consecutive keys: got " + table.size() + " keys spanning "
+                        + table.firstKey() + ".." + table.lastKey());
+            }
+        }
+
+        var size = table.size();
+        var units = Preconditions.getSwitchPayloadUnitCount(op, size);
+
         addPayload(units, () -> {
             NavigableSet<SwitchElement> elements = new TreeSet<>();
-            for (int i = 0; i < labels.length; i++) {
-                elements.add(SwitchElement.of(first_key + i,
-                        branchOffset(target, labels[i], true)));
+            for (int i = 0; i < size; i++) {
+                elements.add(SwitchElement.of(table.keyAt(i),
+                        branchOffset(anchor, table.valueAt(i), true)));
             }
             elements = Collections.unmodifiableNavigableSet(elements);
-            return SwitchPayload.raw(PACKED_SWITCH_PAYLOAD, elements);
+            return SwitchPayload.raw(op, elements);
         });
+        return this;
     }
 
-    private void sparse_switch_payload(int[] keys, Object target, Object[] labels) {
-        int units = Preconditions.getSparseSwitchPayloadUnitCount(labels.length);
-        addPayload(units, () -> {
-            NavigableSet<SwitchElement> elements = new TreeSet<>();
-            for (int i = 0; i < labels.length; i++) {
-                elements.add(SwitchElement.of(keys[i],
-                        branchOffset(target, labels[i], true)));
-            }
-            elements = Collections.unmodifiableNavigableSet(elements);
-            return SwitchPayload.raw(SPARSE_SWITCH_PAYLOAD, elements);
-        });
+    public CodeBuilder switch_payload(Opcode op, Object anchor, IntMap<?> table) {
+        Objects.requireNonNull(op);
+        Objects.requireNonNull(anchor);
+        table = table.duplicate();
+        int size = table.size();
+        for (int i = 0; i < size; i++) {
+            Objects.requireNonNull(table.valueAt(i));
+        }
+        return switch_payload_internal(op, anchor, table);
     }
 
-    private void array_data_payload(int element_width, List<? extends Number> data) {
-        int units = Preconditions.getArrayPayloadUnitCount(element_width, data.size());
-        addPayload(units, () -> ArrayPayload.raw(element_width, data));
+    public CodeBuilder switch_payload(Opcode op, Object anchor, Map<Integer, ?> table) {
+        Objects.requireNonNull(op);
+        Objects.requireNonNull(anchor);
+        var map = new IntMap<>(table.size());
+        table.forEach((key, value) -> map.put(key, Objects.requireNonNull(value)));
+        return switch_payload_internal(op, anchor, map);
     }
 
     public CodeBuilder raw(Instruction instruction) {
@@ -1866,6 +1892,14 @@ public final class CodeBuilder {
     public CodeBuilder nop() {
         add(0, BuilderNode.EMPTY);
         return this;
+    }
+
+    /**
+     * @param obj_reg u16
+     */
+    public CodeBuilder check_nonnull(int obj_reg) {
+        // Present since the very first Android builds
+        return invoke_range(InvokeKind.VIRTUAL, OBJECT_GET_CLASS, obj_reg);
     }
 
     /**
@@ -2359,7 +2393,7 @@ public final class CodeBuilder {
         return f3rc(FILLED_NEW_ARRAY_RANGE, type, arr_size, first_arg_reg);
     }
 
-    private CodeBuilder fill_array_data_internal(int arr_ref_reg, int element_width, List<? extends Number> data) {
+    private CodeBuilder fill_array_data_internal(int arr_ref_reg, ArrayPayload data) {
         var current = current_label();
         var payload = new_label();
 
@@ -2367,7 +2401,7 @@ public final class CodeBuilder {
 
         odd_spacer();
         label(payload);
-        array_data_payload(element_width, data);
+        add(data);
 
         append_position(current);
 
@@ -2384,7 +2418,7 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data_raw(int arr_ref_reg, int element_width, List<? extends Number> data) {
         Objects.requireNonNull(data);
-        return fill_array_data_internal(arr_ref_reg, element_width, data);
+        return fill_array_data_internal(arr_ref_reg, ArrayPayload.raw(element_width, data));
     }
 
     /**
@@ -2394,11 +2428,13 @@ public final class CodeBuilder {
      * @param element_width 1, 2, 4 or 8
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, int element_width, Iterable<? extends Number> data) {
-        var checked_data = Preconditions.checkArrayPayloadElements(element_width, Converter.toList(data));
-        if (checked_data.isEmpty()) {
-            return nop();
+        // element_width + data are validated first
+        var payload = ArrayPayload.of(element_width, data);
+        if (payload.getElementsCount() == 0) {
+            // reached only after the validation has passed
+            return check_nonnull(arr_ref_reg);
         }
-        return fill_array_data_internal(arr_ref_reg, element_width, checked_data);
+        return fill_array_data_internal(arr_ref_reg, payload);
     }
 
     /**
@@ -2408,14 +2444,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, boolean[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Byte> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add((byte) (value ? 1 : 0));
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 1, list);
+        return fill_array_data_raw(arr_ref_reg, 1, list);
     }
 
     /**
@@ -2425,14 +2461,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, byte[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Byte> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add(value);
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 1, list);
+        return fill_array_data_raw(arr_ref_reg, 1, list);
     }
 
     /**
@@ -2442,14 +2478,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, short[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Short> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add(value);
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 2, list);
+        return fill_array_data_raw(arr_ref_reg, 2, list);
     }
 
     /**
@@ -2459,14 +2495,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, char[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Short> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add((short) value);
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 2, list);
+        return fill_array_data_raw(arr_ref_reg, 2, list);
     }
 
     /**
@@ -2476,14 +2512,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, int[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Integer> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add(value);
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 4, list);
+        return fill_array_data_raw(arr_ref_reg, 4, list);
     }
 
     /**
@@ -2493,14 +2529,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, float[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Integer> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add(Float.floatToRawIntBits(value));
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 4, list);
+        return fill_array_data_raw(arr_ref_reg, 4, list);
     }
 
     /**
@@ -2510,14 +2546,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, long[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Long> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add(value);
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 8, list);
+        return fill_array_data_raw(arr_ref_reg, 8, list);
     }
 
     /**
@@ -2527,14 +2563,14 @@ public final class CodeBuilder {
      */
     public CodeBuilder fill_array_data(int arr_ref_reg, double[] data) {
         if (data == null || data.length == 0) {
-            return nop();
+            return check_nonnull(arr_ref_reg);
         }
         List<Long> list = new ArrayList<>(data.length);
         for (var value : data) {
             list.add(Double.doubleToRawLongBits(value));
         }
         list = Collections.unmodifiableList(list);
-        return fill_array_data_internal(arr_ref_reg, 8, list);
+        return fill_array_data_raw(arr_ref_reg, 8, list);
     }
 
     /**
@@ -2637,42 +2673,6 @@ public final class CodeBuilder {
         return f30t(GOTO_32, label);
     }
 
-    private CodeBuilder packed_switch_internal(int reg_to_test, int first_key, Object... labels) {
-        assert first_key + labels.length >= first_key;
-        var current = current_label();
-        var payload = new_label();
-
-        append_position(payloads);
-
-        odd_spacer();
-        label(payload);
-        packed_switch_payload(first_key, current, labels);
-
-        append_position(current);
-
-        f31t(PACKED_SWITCH, reg_to_test, payload);
-
-        return this;
-    }
-
-    private CodeBuilder sparse_switch_internal(int reg_to_test, int[] keys, Object... labels) {
-        assert keys.length == labels.length;
-        var current = current_label();
-        var payload = new_label();
-
-        append_position(payloads);
-
-        odd_spacer();
-        label(payload);
-        sparse_switch_payload(keys, current, labels);
-
-        append_position(current);
-
-        f31t(SPARSE_SWITCH, reg_to_test, payload);
-
-        return this;
-    }
-
     private CodeBuilder switch_internal(int reg_to_test, IntMap<?> table) {
         if (table.isEmpty()) {
             return nop();
@@ -2680,12 +2680,27 @@ public final class CodeBuilder {
         if (table.size() == 1 && table.firstKey() == 0) {
             return if_testz(Test.EQ, reg_to_test, table.firstValue());
         }
-        // TODO: what if all targets are the next instruction? Can nothing
-        //  be generated?
-        if (table.size() <= 1 || (table.lastKey() - table.firstKey()) == (table.size() - 1)) {
-            return packed_switch_internal(reg_to_test, table.firstKey(), table.valuesArray());
-        }
-        return sparse_switch_internal(reg_to_test, table.keysArray(), table.valuesArray());
+        // TODO: what if all targets are the next instruction?
+        //  Can nothing be generated?
+        boolean packed = table.lastKey() - table.firstKey() == table.size() - 1;
+
+        var current = current_label();
+        var payload = new_label();
+
+        var op1 = packed ? PACKED_SWITCH : SPARSE_SWITCH;
+        var op2 = packed ? PACKED_SWITCH_PAYLOAD : SPARSE_SWITCH_PAYLOAD;
+
+        append_position(payloads);
+
+        odd_spacer();
+        label(payload);
+        switch_payload(op2, current, table);
+
+        append_position(current);
+
+        f31t(op1, reg_to_test, payload);
+
+        return this;
     }
 
     /**
@@ -3267,6 +3282,7 @@ public final class CodeBuilder {
      * @param arg_count     u8
      * @param first_arg_reg u16
      */
+    @Deprecated
     public CodeBuilder invoke_range(InvokeKind kind, MethodId method,
                                     int arg_count, int first_arg_reg) {
         return f3rc(kind.range, method, arg_count, first_arg_reg);
@@ -3279,7 +3295,7 @@ public final class CodeBuilder {
     public CodeBuilder invoke_range(InvokeKind kind, MethodId method, int first_arg_reg) {
         int arg_count = method.countInputRegisters();
         arg_count += kind == InvokeKind.STATIC ? 0 : 1;
-        return invoke_range(kind, method, arg_count, first_arg_reg);
+        return f3rc(kind.range, method, arg_count, first_arg_reg);
     }
 
     public enum UnOp {
@@ -3898,6 +3914,7 @@ public final class CodeBuilder {
      * @param arg_count     u8
      * @param first_arg_reg u16
      */
+    @Deprecated
     public CodeBuilder invoke_polymorphic_range(
             MethodId method, ProtoId proto, int arg_count, int first_arg_reg) {
         return f4rcc(INVOKE_POLYMORPHIC_RANGE, method, proto, arg_count, first_arg_reg);
@@ -3911,7 +3928,7 @@ public final class CodeBuilder {
     public CodeBuilder invoke_polymorphic_range(
             MethodId method, ProtoId proto, int first_arg_reg) {
         int arg_count = proto.countInputRegisters() + 1;
-        return invoke_polymorphic_range(method, proto, arg_count, first_arg_reg);
+        return f4rcc(INVOKE_POLYMORPHIC_RANGE, method, proto, arg_count, first_arg_reg);
     }
 
     /**
@@ -3927,6 +3944,7 @@ public final class CodeBuilder {
      * @param arg_count     u8
      * @param first_arg_reg u16
      */
+    @Deprecated
     public CodeBuilder invoke_custom_range(CallSiteId callsite, int arg_count, int first_arg_reg) {
         return f3rc(INVOKE_CUSTOM_RANGE, callsite, arg_count, first_arg_reg);
     }
@@ -3937,7 +3955,7 @@ public final class CodeBuilder {
      */
     public CodeBuilder invoke_custom_range(CallSiteId callsite, int first_arg_reg) {
         int arg_count = callsite.getMethodProto().countInputRegisters();
-        return invoke_custom_range(callsite, arg_count, first_arg_reg);
+        return f3rc(INVOKE_CUSTOM_RANGE, callsite, arg_count, first_arg_reg);
     }
 
     /**

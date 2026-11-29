@@ -2,12 +2,20 @@ package com.v7878.dex.raw;
 
 import static com.v7878.dex.Opcode.CONST_STRING_JUMBO;
 import static com.v7878.dex.Opcode.FILL_ARRAY_DATA;
+import static com.v7878.dex.Opcode.GOTO_16;
+import static com.v7878.dex.Opcode.GOTO_32;
+import static com.v7878.dex.Opcode.M_GOTO_24;
+import static com.v7878.dex.Opcode.M_PACKED_SWITCH;
+import static com.v7878.dex.Opcode.M_PACKED_SWITCH_PAYLOAD;
+import static com.v7878.dex.Opcode.M_SPARSE_SWITCH;
+import static com.v7878.dex.Opcode.M_SPARSE_SWITCH_PAYLOAD;
 import static com.v7878.dex.WriteOptions.RawFix.DO_NOT_TOUCH;
 import static com.v7878.dex.WriteOptions.RawFix.USE_RAW;
 import static com.v7878.dex.WriteOptions.RawFix.USE_WRAPPER;
 import static com.v7878.dex.WriteOptions.StringFix.FIX_ALL;
 import static com.v7878.dex.WriteOptions.StringFix.FIX_JUMBO;
 import static com.v7878.dex.raw.DexCollector.StringIndexer;
+import static com.v7878.dex.util.Checks.shouldNotReachHere;
 import static com.v7878.dex.util.MathUtils.uwidth;
 
 import com.v7878.collections.IntMap;
@@ -35,6 +43,7 @@ import com.v7878.dex.immutable.debug.SetFile;
 import com.v7878.dex.immutable.debug.SetPrologueEnd;
 import com.v7878.dex.immutable.debug.StartLocal;
 
+import java.util.LinkedHashMap;
 import java.util.function.IntFunction;
 
 public class FixupRewriter {
@@ -102,7 +111,7 @@ public class FixupRewriter {
         }
     }
 
-    private static void copyInstruction(CodeBuilder ib, StringIndexer strings,
+    private static void copyInstruction(CodeBuilder ib, StringIndexer strings, boolean legacy,
                                         StringFix string_fix, RawFix raw_fix, int offset,
                                         Instruction insn, IntFunction<Instruction> code_map) {
         var opcode = insn.getOpcode();
@@ -115,27 +124,107 @@ public class FixupRewriter {
                 var tmp = (InstructionN1c) insn;
                 var str = (String) tmp.getReference1();
                 var reg = tmp.getRegister1();
-                var index = strings.getStringIndex(str);
-                if (uwidth(index, 16)) {
+                if (legacy || uwidth(strings.getStringIndex(str), 16)) {
                     ib.raw_const_string(reg, str);
                 } else {
                     ib.raw_const_string_jumbo(reg, str);
                 }
             }
-            case GOTO, GOTO_16, GOTO_32 -> {
+            case GOTO, GOTO_16, M_GOTO_24, GOTO_32 -> {
                 var tmp = ((InstructionN0t) insn);
-                ib.goto_(label(offset + tmp.getBranchOffset()));
+                var target = label(offset + tmp.getBranchOffset());
+                boolean raw = false;
+                if (legacy) {
+                    if (opcode == GOTO_16 || opcode == GOTO_32) {
+                        raw = true; // fails at write time
+                    }
+                } else {
+                    if (opcode == M_GOTO_24) {
+                        raw = true; // fails at write time
+                    }
+                }
+                if (raw) {
+                    // Emit the largest variant of the family, so the failure
+                    // happens when the instruction is written, and definitely
+                    // not inside CodeBuilder (if the offset does not fit it)
+                    switch (opcode) {
+                        case M_GOTO_24 -> ib.f20t_24(M_GOTO_24, target);
+                        case GOTO_16, GOTO_32 -> ib.raw_goto_32(target);
+                        default -> throw shouldNotReachHere();
+                    }
+                } else {
+                    if (legacy) {
+                        // TODO: emit a small goto when the offset fits it
+                        ib.f20t_24(M_GOTO_24, target);
+                    } else {
+                        ib.goto_(target);
+                    }
+                }
             }
             case PACKED_SWITCH, SPARSE_SWITCH -> {
-                var tmp = ((InstructionN1t) insn);
-                var payload = (SwitchPayload) code_map.apply(offset + tmp.getBranchOffset());
-                var branches = new IntMap<>();
-                for (var entry : payload.getSwitchElements()) {
-                    branches.put(entry.getKey(), label(offset + entry.getOffset()));
+                if (legacy) {
+                    // kept as is: the write fails on this instruction
                 }
-                ib.switch_(tmp.getRegister1(), branches);
+                var tmp = ((InstructionN1t) insn);
+                var data = (SwitchPayload) code_map.apply(offset + tmp.getBranchOffset());
+                var table = new IntMap<>(data.getSwitchElements().size());
+                for (var entry : data.getSwitchElements()) {
+                    table.put(entry.getKey(), label(offset + entry.getOffset()));
+                }
+                ib.switch_(tmp.getRegister1(), table);
+            }
+            case M_PACKED_SWITCH, M_SPARSE_SWITCH -> {
+                if (!legacy) {
+                    // kept as is: the write fails on this instruction
+                }
+                var tmp = ((InstructionN1t) insn);
+                var data = (SwitchPayload) code_map.apply(offset + tmp.getBranchOffset());
+
+                // Legacy dex switch instructions and their payloads carry 16-bit offsets.
+                // A trampoline is required to make the full 24-bit address range reachable.
+                // TODO: create CodeBuilder.LEGACY.switch_(...) for this
+
+                var table = new IntMap<>(data.getSwitchElements().size());
+                var branches = new LinkedHashMap<>(data.getSwitchElements().size());
+                for (var entry : data.getSwitchElements()) {
+                    var intermediate = CodeBuilder.new_label();
+                    var target = label(offset + entry.getOffset());
+                    table.put(entry.getKey(), intermediate);
+                    branches.put(intermediate, target);
+                }
+
+                boolean packed = table.lastKey() - table.firstKey() == table.size() - 1;
+
+                var current = ib.current_label();
+                var payload = CodeBuilder.new_label();
+                var default_br = CodeBuilder.new_label();
+
+                var op1 = packed ? M_PACKED_SWITCH : M_SPARSE_SWITCH;
+                var op2 = packed ? M_PACKED_SWITCH_PAYLOAD : M_SPARSE_SWITCH_PAYLOAD;
+
+                var trampoline = CodeBuilder.new_label();
+                ib.append_position(trampoline);
+
+                ib.f21t(op1, tmp.getRegister1(), payload);
+                ib.f20t_24(M_GOTO_24, default_br);
+
+                for (var br : branches.entrySet()) {
+                    ib.label(br.getKey());
+                    ib.f20t_24(M_GOTO_24, br.getValue());
+                }
+
+                ib.odd_spacer();
+                ib.label(payload);
+                ib.switch_payload(op2, trampoline, table);
+
+                ib.append_position(current);
+                ib.f20t_24(M_GOTO_24, trampoline);
+                ib.label(default_br);
             }
             case FILL_ARRAY_DATA -> {
+                if (legacy) {
+                    // kept as is: the write fails on this instruction
+                }
                 var tmp = ((InstructionN1t) insn);
                 ib.f31t(FILL_ARRAY_DATA, tmp.getRegister1(), label(offset + tmp.getBranchOffset()));
             }
@@ -180,17 +269,30 @@ public class FixupRewriter {
                 }
                 ib.raw(insn);
             }
-            case NOP, PACKED_SWITCH_PAYLOAD, SPARSE_SWITCH_PAYLOAD -> {
-                // nop
-            }
+            // Emit a nop pseudo-instruction so no labels are lost
+            case NOP, PACKED_SWITCH_PAYLOAD, SPARSE_SWITCH_PAYLOAD,
+                 M_PACKED_SWITCH_PAYLOAD, M_SPARSE_SWITCH_PAYLOAD -> ib.nop();
             default -> ib.raw(insn);
         }
     }
 
     public static MethodImplementation process(MethodImplementation impl, StringIndexer strings,
-                                               StringFix string_fix, RawFix raw_fix, boolean debug) {
-        if (raw_fix == DO_NOT_TOUCH && string_fix != FIX_ALL &&
-                !(string_fix == FIX_JUMBO && strings.getStringCount() >= 65535)) {
+                                               StringFix string_fix, RawFix raw_fix,
+                                               boolean debug, boolean legacy) {
+        check:
+        {
+            if (raw_fix != DO_NOT_TOUCH) break check;
+            if (string_fix == FIX_ALL) break check;
+            if (strings.getStringCount() >= 65535) {
+                if (string_fix == FIX_JUMBO) {
+                    break check;
+                } else {
+                    // No early failure here: strings with a large index may be
+                    // unused by the instructions. The method is left untouched;
+                    // if an index does not fit the instruction, the failure
+                    // happens exactly when that instruction is written.
+                }
+            }
             return impl;
         }
 
@@ -200,15 +302,25 @@ public class FixupRewriter {
             var opcode = i.getOpcode();
             switch (opcode) {
                 case CONST_STRING -> {
-                    var tmp = (InstructionN1c) i;
-                    var str = (String) tmp.getReference1();
-                    if (!uwidth(strings.getStringIndex(str), 16)) {
-                        needs_fix = true;
-                        break loop;
+                    if (legacy) {
+                        // Not checked: there is no replacement. If a large index
+                        // is used, the write of the instruction fails.
+                    } else {
+                        var tmp = (InstructionN1c) i;
+                        var str = (String) tmp.getReference1();
+                        if (!uwidth(strings.getStringIndex(str), 16)) {
+                            needs_fix = true;
+                            break loop;
+                        }
                     }
                 }
                 case CONST_STRING_JUMBO -> {
                     if (string_fix == FIX_ALL) {
+                        if (legacy) {
+                            // explicitly allowed for FIX_ALL
+                            needs_fix = true;
+                            break loop;
+                        }
                         var tmp = (InstructionN1c) i;
                         var str = (String) tmp.getReference1();
                         if (uwidth(strings.getStringIndex(str), 16)) {
@@ -247,7 +359,8 @@ public class FixupRewriter {
                 int position = code_map.keyAt(i);
                 var insn = code_map.valueAt(i);
                 ib.label(label(position));
-                copyInstruction(ib, strings, string_fix, raw_fix, position, insn, code_map::get);
+                copyInstruction(ib, strings, legacy, string_fix,
+                        raw_fix, position, insn, code_map::get);
             }
             ib.label(label(offset));
 

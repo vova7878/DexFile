@@ -101,6 +101,14 @@ public interface RandomOutput extends RandomAccess {
     }
 
     /**
+     * Writes a legacy dex string item: MUTF-8 data and a zero terminator,
+     * with no length prefix.
+     */
+    default void writeMUtf8Data(String value) {
+        MUTF8.writeMUTF8Data(this, value);
+    }
+
+    /**
      * Copies length bytes from in.
      */
     default void readFrom(RandomInput in, int length) {

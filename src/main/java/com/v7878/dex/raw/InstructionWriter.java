@@ -46,7 +46,7 @@ import java.util.NavigableSet;
 import java.util.Objects;
 
 public class InstructionWriter {
-    public static void writeInstruction(Instruction instruction, DexWriter writer, RandomOutput out) {
+    public static void writeInstruction(Instruction instruction, InstructionContext writer, RandomOutput out) {
         var opcode = instruction.getOpcode();
         int op = (opcode.isRaw() && !opcode.isRawWrapper()) ?
                 -1 : writer.opcodes().getOpcodeValue(opcode);
@@ -106,7 +106,7 @@ public class InstructionWriter {
         }
     }
 
-    private static int refToIndex(ReferenceType type, DexWriter context, Object value) {
+    private static int refToIndex(ReferenceType type, InstructionContext context, Object value) {
         Objects.requireNonNull(value);
         return switch (type) {
             case STRING -> context.getStringIndex((String) value);
@@ -269,7 +269,7 @@ public class InstructionWriter {
         out.writeShort(unsigned(BBBB, 16));
     }
 
-    public static void write_20bc(InstructionN0ci value, DexWriter indexer,
+    public static void write_20bc(InstructionN0ci value, InstructionContext indexer,
                                   RandomOutput out, int opcode) {
         write_20bc(out, opcode, verification_error_kind(value),
                 refToIndex(value.getReferenceType1(), indexer, value.getReference1()));
@@ -286,7 +286,7 @@ public class InstructionWriter {
         write_22x_21c(out, opcode, value.getRegister1(), value.getRegister2());
     }
 
-    public static void write_21c(InstructionN1c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_21c(InstructionN1c value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_22x_21c(out, opcode, value.getRegister1(), refToIndex(value
                 .getReferenceType1(), indexer, value.getReference1()));
     }
@@ -336,7 +336,7 @@ public class InstructionWriter {
         out.writeShort(cCCCC);
     }
 
-    public static void write_22c(InstructionN2c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_22c(InstructionN2c value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_22c(out, opcode, value.getRegister1(), value.getRegister2(),
                 refToIndex(value.getReferenceType1(), indexer, value.getReference1()));
     }
@@ -438,7 +438,7 @@ public class InstructionWriter {
         write_31i_31t_31c(out, opcode, value.getRegister1(), value.getBranchOffset());
     }
 
-    public static void write_31c(InstructionN1c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_31c(InstructionN1c value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_31i_31t_31c(out, opcode, value.getRegister1(), refToIndex(value
                 .getReferenceType1(), indexer, value.getReference1()));
     }
@@ -456,7 +456,7 @@ public class InstructionWriter {
         out.writeShort((F << 12) | (E << 8) | (D << 4) | C);
     }
 
-    public static void write_34c(InstructionNv4c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_34c(InstructionNv4c value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_34c(out, opcode, value.getRegisterCount(), refToIndex(value
                         .getReferenceType1(), indexer, value.getReference1()),
                 value.getRegister1(), value.getRegister2(),
@@ -477,7 +477,7 @@ public class InstructionWriter {
         out.writeShort((F << 12) | (E << 8) | (D << 4) | C);
     }
 
-    public static void write_35c(InstructionNv5c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_35c(InstructionNv5c value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_35c(out, opcode, value.getRegisterCount(), refToIndex(value
                         .getReferenceType1(), indexer, value.getReference1()),
                 value.getRegister1(), value.getRegister2(), value.getRegister3(),
@@ -494,12 +494,12 @@ public class InstructionWriter {
         out.writeShort(CCCC);
     }
 
-    public static void write_3rc(InstructionNrc value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_3rc(InstructionNrc value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_3rc(out, opcode, value.getRegisterCount(), refToIndex(value
                 .getReferenceType1(), indexer, value.getReference1()), value.getStartRegister());
     }
 
-    public static void write_40sc(InstructionN0ci value, DexWriter indexer,
+    public static void write_40sc(InstructionN0ci value, InstructionContext indexer,
                                   RandomOutput out, int opcode) {
         write_41c_40ci(out, opcode, verification_error_kind(value),
                 refToIndex(value.getReferenceType1(), indexer, value.getReference1()));
@@ -514,7 +514,7 @@ public class InstructionWriter {
         out.writeShort(AAAA);
     }
 
-    public static void write_41c(InstructionN1c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_41c(InstructionN1c value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_41c_40ci(out, opcode, value.getRegister1(), refToIndex(value
                 .getReferenceType1(), indexer, value.getReference1()));
     }
@@ -535,7 +535,7 @@ public class InstructionWriter {
         out.writeShort(HHHH);
     }
 
-    public static void write_45cc(InstructionNv5cc value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_45cc(InstructionNv5cc value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_45cc(out, opcode, value.getRegisterCount(), refToIndex(value
                         .getReferenceType1(), indexer, value.getReference1()),
                 value.getRegister1(), value.getRegister2(), value.getRegister3(),
@@ -555,7 +555,7 @@ public class InstructionWriter {
         out.writeShort(HHHH);
     }
 
-    public static void write_4rcc(InstructionNrcc value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_4rcc(InstructionNrcc value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_4rcc(out, opcode, value.getRegisterCount(), refToIndex(value
                         .getReferenceType1(), indexer, value.getReference1()), value.getStartRegister(),
                 refToIndex(value.getReferenceType2(), indexer, value.getReference2()));
@@ -585,7 +585,7 @@ public class InstructionWriter {
         out.writeShort(BBBB);
     }
 
-    public static void write_52c(InstructionN2c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_52c(InstructionN2c value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_52c(out, opcode, value.getRegister1(), value.getRegister2(),
                 refToIndex(value.getReferenceType1(), indexer, value.getReference1()));
     }
@@ -601,7 +601,7 @@ public class InstructionWriter {
         out.writeShort(CCCC);
     }
 
-    public static void write_5rc(InstructionNrc value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_5rc(InstructionNrc value, InstructionContext indexer, RandomOutput out, int opcode) {
         write_5rc(out, opcode, value.getRegisterCount(), refToIndex(value
                 .getReferenceType1(), indexer, value.getReference1()), value.getStartRegister());
     }
@@ -743,13 +743,13 @@ public class InstructionWriter {
         out.writeShort(value.getValue());
     }
 
-    private static void write_raw_10c(InstructionRaw0c value, DexWriter indexer, RandomOutput out) {
+    private static void write_raw_10c(InstructionRaw0c value, InstructionContext indexer, RandomOutput out) {
         int AAAA = refToIndex(value.getReferenceType1(), indexer, value.getReference1());
         AAAA = unsigned(AAAA, 16);
         out.writeShort(AAAA);
     }
 
-    private static void write_raw_20c(InstructionRaw0c value, DexWriter indexer, RandomOutput out) {
+    private static void write_raw_20c(InstructionRaw0c value, InstructionContext indexer, RandomOutput out) {
         int AAAAAAAA = refToIndex(value.getReferenceType1(), indexer, value.getReference1());
         out.writeShort(AAAAAAAA & 0xffff);
         out.writeShort(AAAAAAAA >>> 16);
@@ -760,7 +760,7 @@ public class InstructionWriter {
         out.writeShort(value.getValue());
     }
 
-    public static void write_wrapper_40ci(InstructionRaw0c value, DexWriter indexer, RandomOutput out, int opcode) {
+    public static void write_wrapper_40ci(InstructionRaw0c value, InstructionContext indexer, RandomOutput out, int opcode) {
         var rtype = value.getReferenceType1();
         write_41c_40ci(out, opcode, rtype.ordinal(), refToIndex(rtype, indexer, value.getReference1()));
     }

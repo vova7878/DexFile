@@ -3,8 +3,17 @@ package com.v7878.dex;
 import java.util.Objects;
 
 public final class WriteOptions extends DexOptions<WriteOptions> {
+    /// For milestone dex versions in FIX_ALL mode, const-string/jumbo is always
+    /// replaced with const-string, and an index that is too large fails when
+    /// the instruction is written
     public enum StringFix {
-        NONE, FIX_JUMBO, FIX_ALL
+        /// const-string and const-string/jumbo instructions are written unchanged
+        NONE,
+        /// const-string becomes const-string/jumbo once its index exceeds 16 bits,
+        /// for non-milestone dex versions
+        FIX_JUMBO,
+        /// Picks the smallest instruction for string constants
+        FIX_ALL
     }
 
     public enum RawFix {

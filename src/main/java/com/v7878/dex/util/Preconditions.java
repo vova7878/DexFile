@@ -9,6 +9,7 @@ import static com.v7878.dex.DexConstants.ACC_STRICTFP;
 import static com.v7878.dex.DexConstants.ACC_SYNCHRONIZED;
 import static com.v7878.dex.DexConstants.ACC_VISIBILITY_MASK;
 import static com.v7878.dex.DexConstants.ACC_VOLATILE;
+import static com.v7878.dex.util.Checks.shouldNotReachHere;
 import static com.v7878.dex.util.MathUtils.isPowerOfTwo;
 
 import com.v7878.dex.AccessFlag;
@@ -20,20 +21,14 @@ import java.util.List;
 import java.util.NavigableSet;
 
 public class Preconditions {
-    public static int getPackedSwitchPayloadUnitCount(int element_count) {
-        return element_count * 2 + 4;
-    }
-
-    public static int getSparseSwitchPayloadUnitCount(int element_count) {
-        return element_count * 4 + 2;
-    }
-
-    public static int getLegacyPackedSwitchPayloadUnitCount(int element_count) {
-        return element_count + 4;
-    }
-
-    public static int getLegacySparseSwitchPayloadUnitCount(int element_count) {
-        return element_count * 3 + 2;
+    public static int getSwitchPayloadUnitCount(Opcode op, int element_count) {
+        return switch (op.format()) {
+            case MPackedSwitchPayload -> element_count + 4;
+            case PackedSwitchPayload -> element_count * 2 + 4;
+            case MSparseSwitchPayload -> element_count * 3 + 2;
+            case SparseSwitchPayload -> element_count * 4 + 2;
+            default -> throw shouldNotReachHere();
+        };
     }
 
     public static int getArrayPayloadUnitCount(int element_width, int element_count) {

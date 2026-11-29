@@ -1,7 +1,5 @@
 package com.v7878.dex.raw;
 
-import static com.v7878.dex.DexConstants.ACC_OPTIMIZED;
-import static com.v7878.dex.DexConstants.ACC_VERIFIED;
 import static com.v7878.dex.DexConstants.DBG_ADVANCE_LINE;
 import static com.v7878.dex.DexConstants.DBG_ADVANCE_PC;
 import static com.v7878.dex.DexConstants.DBG_END_LOCAL;
@@ -45,8 +43,6 @@ import static com.v7878.dex.DexOffsets.ANNOTATION_DIRECTORY_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.ANNOTATION_SET_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.ANNOTATION_SET_LIST_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.CALL_SITE_ID_SIZE;
-import static com.v7878.dex.DexOffsets.CHECKSUM_DATA_START_OFFSET;
-import static com.v7878.dex.DexOffsets.CHECKSUM_OFFSET;
 import static com.v7878.dex.DexOffsets.CLASS_DEF_SIZE;
 import static com.v7878.dex.DexOffsets.CODE_ITEM_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.COMPACT_CODE_ITEM_ALIGNMENT;
@@ -59,8 +55,6 @@ import static com.v7878.dex.DexOffsets.MAP_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.METHOD_HANDLE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.METHOD_ID_SIZE;
 import static com.v7878.dex.DexOffsets.PROTO_ID_SIZE;
-import static com.v7878.dex.DexOffsets.SIGNATURE_DATA_START_OFFSET;
-import static com.v7878.dex.DexOffsets.SIGNATURE_OFFSET;
 import static com.v7878.dex.DexOffsets.STRING_ID_SIZE;
 import static com.v7878.dex.DexOffsets.TRY_ITEM_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.TRY_ITEM_SIZE;
@@ -137,22 +131,15 @@ import com.v7878.dex.raw.SharedData.StringPosition;
 import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.EmptyArrays;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-import java.util.zip.Adler32;
 
-public class DexWriter implements StringIndexer {
+public class DexWriter implements StringIndexer, InstructionContext {
     private static class FileMap {
         public int header_size;
 
@@ -260,51 +247,6 @@ public class DexWriter implements StringIndexer {
         }
     }
 
-    private static void add(TypeId type, Map<TypeId, ClassDefContainer> map,
-                            Set<TypeId> queue, List<ClassDefContainer> out) {
-        if (!queue.add(type)) {
-            throw new IllegalStateException("Cycle: " + Stream.concat(queue.stream(), Stream.of(type))
-                    .map(Object::toString).collect(Collectors.joining(" -> ", "[", "]")));
-        }
-        var container = map.remove(type);
-        if (container != null) {
-            var def = container.value;
-            if (def.getSuperclass() != null) {
-                add(def.getSuperclass(), map, queue, out);
-            }
-            for (TypeId tmp : def.getInterfaces()) {
-                add(tmp, map, queue, out);
-            }
-            out.add(container);
-        }
-        queue.remove(type);
-    }
-
-    /**
-     * "The classes must be ordered such that a given class's superclass and
-     * implemented interfaces appear in the list earlier than the referring class".
-     */
-    private static ClassDefContainer[] sort(List<ClassDefContainer> class_defs) {
-        Map<TypeId, ClassDefContainer> map = new LinkedHashMap<>();
-        for (var container : class_defs) {
-            var type = container.value.getType();
-            if (map.putIfAbsent(type, container) != null) {
-                throw new IllegalStateException(
-                        "Duplicated class: " + type.getDescriptor());
-            }
-        }
-
-        var queue = new LinkedHashSet<TypeId>();
-        var out = new ArrayList<ClassDefContainer>(class_defs.size());
-
-        for (var container : class_defs) {
-            add(container.value.getType(), map, queue, out);
-        }
-
-        assert out.size() == class_defs.size();
-        return out.toArray(EmptyArrays.CLASS_DEF_CONTAINER);
-    }
-
     public DexWriter(WriteOptions options, SharedData shared_data,
                      RandomIO io, Dex dexfile, boolean primary) {
         assert io.position() == 0;
@@ -315,7 +257,6 @@ public class DexWriter implements StringIndexer {
 
         var version = version();
         if (version.isMilestone()) {
-            // TODO
             throw new IllegalArgumentException("Unsupported dex version: " + version);
         }
 
@@ -383,8 +324,10 @@ public class DexWriter implements StringIndexer {
                 collector.method_handles, EmptyArrays.METHOD_HANDLE_ID);
         checkSizeLimit(method_handle_index.size(), "method handle");
 
-        class_defs = options.isClassSorting() ? sort(collector.class_defs) :
-                collector.class_defs.toArray(EmptyArrays.CLASS_DEF_CONTAINER);
+        class_defs = options.isClassSorting()
+                ? WriterUtils.sort(collector.class_defs, def -> def.value)
+                .toArray(EmptyArrays.CLASS_DEF_CONTAINER)
+                : collector.class_defs.toArray(EmptyArrays.CLASS_DEF_CONTAINER);
 
         type_lists = collector.type_lists;
         encoded_arrays = collector.encoded_arrays;
@@ -545,23 +488,8 @@ public class DexWriter implements StringIndexer {
     }
 
     public void writeChecksums() {
-        var buffer = (ByteArrayIO) main_buffer;
-        main_buffer.position(map.header_off + SIGNATURE_OFFSET);
-        MessageDigest md;
-        try {
-            md = MessageDigest.getInstance("SHA-1");
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("Unable to find SHA-1 MessageDigest", e);
-        }
-        buffer.updateDigest(md, map.header_off + SIGNATURE_DATA_START_OFFSET,
-                map.file_size - SIGNATURE_DATA_START_OFFSET);
-        main_buffer.writeByteArray(md.digest());
-
-        main_buffer.position(map.header_off + CHECKSUM_OFFSET);
-        Adler32 adler = new Adler32();
-        int adler_length = map.file_size - CHECKSUM_DATA_START_OFFSET;
-        buffer.updateDigest(adler, map.header_off + CHECKSUM_DATA_START_OFFSET, adler_length);
-        main_buffer.writeInt((int) adler.getValue());
+        WriterUtils.writeChecksums((ByteArrayIO) main_buffer,
+                map.header_off, map.file_size);
     }
 
     @Override
@@ -1159,20 +1087,8 @@ public class DexWriter implements StringIndexer {
         }
     }
 
-    /**
-     * ACC_VERIFIED and ACC_OPTIMIZED are ODEX-only markers: ART rejects
-     * class_def flags outside kAccJavaFlagsMask, so they are written only
-     * for a Dalvik target with odex instructions.
-     */
     private void checkOdexClassFlags(TypeId type, int access_flags) {
-        int odex_flags = access_flags & (ACC_VERIFIED | ACC_OPTIMIZED);
-        if (odex_flags == 0 || (options.isTargetForDalvik() && options.hasOdexInstructions())) {
-            return;
-        }
-        throw new IllegalStateException(String.format(
-                "Class %s has odex access flags 0x%08X,"
-                        + " expected a Dalvik target with odex instructions",
-                type.getDescriptor(), odex_flags));
+        WriterUtils.checkOdexClassFlags(options, type, access_flags);
     }
 
     public void writeClassDef(ClassDefContainer def) {
@@ -1361,14 +1277,8 @@ public class DexWriter implements StringIndexer {
         }
     }
 
-    private int countCodeUnits(List<Instruction> insns) {
-        boolean has_payloads = false;
-        int out = 0;
-        for (var tmp : insns) {
-            out += tmp.getUnitCount();
-            has_payloads = has_payloads || tmp.getOpcode().isPayload();
-        }
-        return has_payloads ? ~out : out;
+    private static int countCodeUnits(List<Instruction> insns) {
+        return WriterUtils.countCodeUnits(insns);
     }
 
     private int writePreHeader(int registers_size, int ins_size,
@@ -1458,11 +1368,7 @@ public class DexWriter implements StringIndexer {
     }
 
     private static void checkCodeItemUShort(String field, int value) {
-        if (value < 0 || value > 0xFFFF) {
-            throw new IllegalStateException("Unable to write code item "
-                    + field + " " + value
-                    + ": value does not fit into unsigned short");
-        }
+        WriterUtils.checkCodeItemUShort(field, value);
     }
 
     public void writeCodeItem(Map.Entry<CodeContainer, Integer> entry) {

@@ -189,7 +189,8 @@ public class DexCollector {
                                             TypeId declaring_class, MethodDef value) {
             var impl = value.getImplementation();
             if (impl != null) {
-                impl = FixupRewriter.process(impl, strings, string_fix, raw_fix, debug);
+                impl = FixupRewriter.process(impl, strings,
+                        string_fix, raw_fix, debug, false);
             }
             var parameters = value.getParameters();
             var debug_info = (impl == null || !debug) ? null :
@@ -606,7 +607,7 @@ public class DexCollector {
             case PROTO -> addProto((ProtoId) value);
             case CALLSITE -> addCallSite((CallSiteId) value);
             case METHOD_HANDLE -> addMethodHandle((MethodHandleId) value);
-            case STRING, RAW_INDEX -> { /* nop */ }
+            case STRING, CLASS_DEF, RAW_INDEX -> { /* nop */ }
         }
     }
 

@@ -20,6 +20,7 @@ import com.v7878.dex.raw.DexReader.ClassDefHeader;
 import com.v7878.dex.raw.DexWriter;
 import com.v7878.dex.raw.MapItem;
 import com.v7878.dex.raw.SharedData;
+import com.v7878.dex.raw.legacy.LegacyDexWriter;
 import com.v7878.dex.util.EmptyArrays;
 
 import java.util.ArrayList;
@@ -310,6 +311,11 @@ public final class DexIO {
 
     public static int balance(WriteOptions options, List<ClassDef> classes,
                               List<Dex> dexes, boolean last) {
+        var version = options.getDexVersion();
+        if (version.isMilestone()) {
+            // TODO
+            throw new IllegalArgumentException("Unsupported dex version: " + version);
+        }
         return DexBalancer.balance(classes, dexes, options, last);
     }
 
@@ -328,6 +334,9 @@ public final class DexIO {
     public static byte[] write(WriteOptions options, Dex data) {
         Objects.requireNonNull(options);
         Objects.requireNonNull(data);
+        if (options.getDexVersion().isMilestone()) {
+            return LegacyDexWriter.write(options, data);
+        }
         var io = new ByteArrayIO();
         var shared_data = new SharedData();
         DexWriter writer = new DexWriter(options,

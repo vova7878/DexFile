@@ -56,13 +56,7 @@ public final class SwitchPayload extends Instruction implements SwitchPayloadIns
     @Override
     public int getUnitCount() {
         var size = getSwitchElements().size();
-        return switch (getOpcode().format()) {
-            case MPackedSwitchPayload -> Preconditions.getLegacyPackedSwitchPayloadUnitCount(size);
-            case PackedSwitchPayload -> Preconditions.getPackedSwitchPayloadUnitCount(size);
-            case MSparseSwitchPayload -> Preconditions.getLegacySparseSwitchPayloadUnitCount(size);
-            case SparseSwitchPayload -> Preconditions.getSparseSwitchPayloadUnitCount(size);
-            default -> throw shouldNotReachHere();
-        };
+        return Preconditions.getSwitchPayloadUnitCount(getOpcode(), size);
     }
 
     @Override

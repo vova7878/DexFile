@@ -207,10 +207,10 @@ import com.v7878.dex.immutable.value.EncodedType;
 import com.v7878.dex.immutable.value.EncodedValue;
 import com.v7878.dex.io.RandomInput;
 import com.v7878.dex.io.ValueCoder;
-import com.v7878.dex.raw.legacy.Dex007;
-import com.v7878.dex.raw.legacy.Dex009;
-import com.v7878.dex.raw.legacy.Dex012;
-import com.v7878.dex.raw.legacy.Dex013;
+import com.v7878.dex.raw.legacy.Dex007Reader;
+import com.v7878.dex.raw.legacy.Dex009Reader;
+import com.v7878.dex.raw.legacy.Dex012Reader;
+import com.v7878.dex.raw.legacy.Dex013Reader;
 import com.v7878.dex.util.CachedFixedSizeList;
 import com.v7878.dex.util.MemberUtils;
 
@@ -318,7 +318,8 @@ public final class DexReader implements DexReaderCache {
         this.options = options;
         main_buffer = input.duplicate();
 
-        if (main_buffer.size() < Math.addExact(header_offset, BASE_HEADER_SIZE)) {
+        if (main_buffer.size() < Math.addExact(header_offset, BASE_HEADER_SIZE)
+                && !carriesMilestoneMagic(header_offset)) {
             throw new NotADexFile(String.format(
                     "File is too short: %d bytes, need at least %d for a dex header",
                     main_buffer.size(), header_offset + BASE_HEADER_SIZE));
@@ -629,6 +630,24 @@ public final class DexReader implements DexReaderCache {
     }
 
     /**
+     * Whether the header position carries the magic of a milestone
+     * version. A milestone header is smaller than the modern one, so
+     * such a file can be shorter than the modern header size and still
+     * be complete; any other magic leaves the size guard in charge.
+     */
+    private boolean carriesMilestoneMagic(int header_offset) {
+        if (main_buffer.size() < Math.addExact(header_offset, Long.BYTES)) {
+            return false;
+        }
+        try {
+            return DexVersion.forMagic(
+                    mainAt(header_offset + MAGIC_OFFSET).readLong()).isMilestone();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
      * Checks that a header-announced section is zero or in-bounds: a zero
      * size requires a zero offset, a non-zero offset must lie after the
      * header, and the whole section must fit into the available data.
@@ -802,10 +821,10 @@ public final class DexReader implements DexReaderCache {
 
     private List<TypeId> readTypeList(int offset) {
         return switch (version) {
-            case DEX013 -> Dex013.readTypeList(this, offset);
-            case DEX012 -> Dex012.readTypeList(this, offset);
-            case DEX009 -> Dex009.readTypeList(this, offset);
-            case DEX007 -> Dex007.readTypeList(this, offset);
+            case DEX013 -> Dex013Reader.readTypeList(this, offset);
+            case DEX012 -> Dex012Reader.readTypeList(this, offset);
+            case DEX009 -> Dex009Reader.readTypeList(this, offset);
+            case DEX007 -> Dex007Reader.readTypeList(this, offset);
             default -> {
                 var in = dataAt(offset);
                 int size = in.readSmallUInt();
@@ -919,8 +938,8 @@ public final class DexReader implements DexReaderCache {
 
     private Annotation readAnnotation(int offset) {
         return switch (version) {
-            case DEX013 -> Dex013.readAnnotation(this, offset);
-            case DEX012 -> Dex012.readAnnotation(this, offset);
+            case DEX013 -> Dex013Reader.readAnnotation(this, offset);
+            case DEX012 -> Dex012Reader.readAnnotation(this, offset);
             case DEX009, DEX007 -> throw shouldNotReachHere();
             default -> {
                 var in = dataAt(offset);
@@ -989,8 +1008,8 @@ public final class DexReader implements DexReaderCache {
 
     private AnnotationDirectory readAnnotationDirectory(int offset) {
         return switch (version) {
-            case DEX013 -> Dex013.readAnnotationDirectory(this, offset);
-            case DEX012 -> Dex012.readAnnotationDirectory(this, offset);
+            case DEX013 -> Dex013Reader.readAnnotationDirectory(this, offset);
+            case DEX012 -> Dex012Reader.readAnnotationDirectory(this, offset);
             case DEX009, DEX007 -> throw shouldNotReachHere();
             default -> {
                 var in = dataAt(offset);
@@ -1046,10 +1065,10 @@ public final class DexReader implements DexReaderCache {
 
     private String readString(int index, int offset) {
         return switch (version) {
-            case DEX013 -> Dex013.readString(this, index, offset);
-            case DEX012 -> Dex012.readString(this, index, offset);
-            case DEX009 -> Dex009.readString(this, index, offset);
-            case DEX007 -> Dex007.readString(this, index, offset);
+            case DEX013 -> Dex013Reader.readString(this, index, offset);
+            case DEX012 -> Dex012Reader.readString(this, index, offset);
+            case DEX009 -> Dex009Reader.readString(this, index, offset);
+            case DEX007 -> Dex007Reader.readString(this, index, offset);
             default -> {
                 var in = mainAt(offset);
                 int data_offset = in.readSmallUInt();
@@ -1065,8 +1084,8 @@ public final class DexReader implements DexReaderCache {
 
     private TypeId readTypeId(int index, int offset) {
         return switch (version) {
-            case DEX009 -> Dex009.readTypeId(this, index, offset);
-            case DEX007 -> Dex007.readTypeId(this, index, offset);
+            case DEX009 -> Dex009Reader.readTypeId(this, index, offset);
+            case DEX007 -> Dex007Reader.readTypeId(this, index, offset);
             default -> {
                 var descriptor = getString(mainAt(offset).readSmallUInt());
                 yield TypeId.of(descriptor);
@@ -1081,10 +1100,10 @@ public final class DexReader implements DexReaderCache {
 
     private FieldId readFieldId(int index, int offset) {
         return switch (version) {
-            case DEX013 -> Dex013.readFieldId(this, index, offset);
-            case DEX012 -> Dex012.readFieldId(this, index, offset);
-            case DEX009 -> Dex009.readFieldId(this, index, offset);
-            case DEX007 -> Dex007.readFieldId(this, index, offset);
+            case DEX013 -> Dex013Reader.readFieldId(this, index, offset);
+            case DEX012 -> Dex012Reader.readFieldId(this, index, offset);
+            case DEX009 -> Dex009Reader.readFieldId(this, index, offset);
+            case DEX007 -> Dex007Reader.readFieldId(this, index, offset);
             default -> {
                 var in = mainAt(offset);
                 var declaring_class = getType(in.readUShort());
@@ -1117,10 +1136,10 @@ public final class DexReader implements DexReaderCache {
 
     private MethodId readMethodId(int index, int offset) {
         return switch (version) {
-            case DEX013 -> Dex013.readMethodId(this, index, offset);
-            case DEX012 -> Dex012.readMethodId(this, index, offset);
-            case DEX009 -> Dex009.readMethodId(this, index, offset);
-            case DEX007 -> Dex007.readMethodId(this, index, offset);
+            case DEX013 -> Dex013Reader.readMethodId(this, index, offset);
+            case DEX012 -> Dex012Reader.readMethodId(this, index, offset);
+            case DEX009 -> Dex009Reader.readMethodId(this, index, offset);
+            case DEX007 -> Dex007Reader.readMethodId(this, index, offset);
             default -> {
                 var in = mainAt(offset);
                 var declaring_class = getType(in.readUShort());
@@ -1658,10 +1677,10 @@ public final class DexReader implements DexReaderCache {
 
     private ClassDef readClassDef(int index, int offset) {
         return switch (version) {
-            case DEX013 -> Dex013.readClassDef(this, index, offset);
-            case DEX012 -> Dex012.readClassDef(this, index, offset);
-            case DEX009 -> Dex009.readClassDef(this, index, offset);
-            case DEX007 -> Dex007.readClassDef(this, index, offset);
+            case DEX013 -> Dex013Reader.readClassDef(this, index, offset);
+            case DEX012 -> Dex012Reader.readClassDef(this, index, offset);
+            case DEX009 -> Dex009Reader.readClassDef(this, index, offset);
+            case DEX007 -> Dex007Reader.readClassDef(this, index, offset);
             default -> {
                 var pre_def = getClassHeader(index);
 

@@ -117,6 +117,15 @@ public final class DexConstants {
     public static final int HIDDENAPI_FLAG_MAX_TARGET_R = 6;
     public static final int HIDDENAPI_FLAG_MAX_TARGET_S = 7;
 
+    // legacy annotation value tags (dex 012/013)
+    public static final int LEGACY_VALUE_LITERAL = 0x80;
+    public static final int LEGACY_VALUE_LITERAL_BASE = 0x30;
+    public static final int LEGACY_VALUE_STRING = 's';
+    public static final int LEGACY_VALUE_TYPE = 't';
+    public static final int LEGACY_VALUE_ENUM = 'e';
+    public static final int LEGACY_VALUE_ARRAY = '[';
+    public static final int LEGACY_VALUE_ANNOTATION = '@';
+
     // debug byte code values
     public static final int DBG_END_SEQUENCE = 0x00;
     public static final int DBG_ADVANCE_PC = 0x01;
