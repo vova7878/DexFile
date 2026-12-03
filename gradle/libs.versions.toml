@@ -2,10 +2,13 @@
 android-misc = "v1.0.1"
 maven-publish = "0.37.0"
 antlr = "4.13.2"
+junit = "5.11.4"
 
 [libraries]
 android-misc = { module = "io.github.vova7878:AndroidMisc", version.ref = "android-misc" }
 antlr-runtime = { module = "org.antlr:antlr4", version.ref = "antlr" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 
 [plugins]
 antlr = { id = 'antlr' }

@@ -936,6 +936,11 @@ public enum Opcode {
             }
 
             @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
+            @Override
             public Integer opcode(DexInfo info) {
                 return info.api() < minApi ? null : constraint.opcode(info);
             }
@@ -959,6 +964,11 @@ public enum Opcode {
             }
 
             @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
+            @Override
             public Integer opcode(DexInfo info) {
                 return info.api() > maxApi ? null : constraint.opcode(info);
             }
@@ -979,6 +989,11 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -1007,7 +1022,7 @@ public enum Opcode {
             }
 
             public boolean contains(int opcode, DexVersion dex) {
-                return version == dex && constraint.contains(opcode);
+                return version == dex && constraint.contains(opcode, dex);
             }
 
             @Override
@@ -1035,7 +1050,7 @@ public enum Opcode {
             }
 
             public boolean contains(int opcode, DexVersion dex) {
-                return checkDexVersion(version, dex) && constraint.contains(opcode);
+                return checkDexVersion(version, dex) && constraint.contains(opcode, dex);
             }
 
             @Override
@@ -1058,6 +1073,11 @@ public enum Opcode {
             }
 
             @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
+            @Override
             public Integer opcode(DexInfo info) {
                 return !info.odex() ? null : constraint.opcode(info);
             }
@@ -1074,6 +1094,11 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -1096,6 +1121,11 @@ public enum Opcode {
             }
 
             @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
+            @Override
             public Integer opcode(DexInfo info) {
                 return !info.experimental_lambda() ? null : constraint.opcode(info);
             }
@@ -1115,6 +1145,11 @@ public enum Opcode {
             }
 
             @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
+            @Override
             public Integer opcode(DexInfo info) {
                 return !info.art() ? null : constraint.opcode(info);
             }
@@ -1131,6 +1166,11 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -1154,6 +1194,11 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return first.contains(opcode) || second.contains(opcode);
+            }
+
+            @Override
+            public boolean contains(int opcode, DexVersion dex) {
+                return first.contains(opcode, dex) || second.contains(opcode, dex);
             }
 
             @Override
