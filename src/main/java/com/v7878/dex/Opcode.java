@@ -600,12 +600,56 @@ public enum Opcode {
     ) {
     }
 
+    static final class Reach {
+        private static final Reach EMPTY = new Reach(1, 0, null);
+
+        private final int minApi;
+        private final int maxApi;
+        private final Boolean art;
+
+        private Reach(int minApi, int maxApi, Boolean art) {
+            this.minApi = minApi;
+            this.maxApi = maxApi;
+            this.art = art;
+        }
+
+        static Reach of(DexVersion dex) {
+            return new Reach(
+                    Math.max(dex.getMinApi(), DexOptions.MIN_TARGET_API),
+                    Math.min(dex.getMaxApi(), DexOptions.MAX_TARGET_API),
+                    null);
+        }
+
+        boolean isEmpty() {
+            return minApi > maxApi;
+        }
+
+        Reach apiAtLeast(int min) {
+            return new Reach(Math.max(minApi, min), maxApi, art);
+        }
+
+        Reach apiAtMost(int max) {
+            return new Reach(minApi, Math.min(maxApi, max), art);
+        }
+
+        Reach art(boolean value) {
+            if (art != null && art != value) {
+                return EMPTY;
+            }
+            var out = value ? apiAtLeast(DexOptions.FIRST_ART_TARGET)
+                    : apiAtMost(DexOptions.LAST_DALVIK_TARGET);
+            return new Reach(out.minApi, out.maxApi, value);
+        }
+    }
+
     static abstract class Constraint {
         public abstract boolean contains(int opcode);
 
         public boolean contains(int opcode, DexVersion dex) {
-            return contains(opcode);
+            return contains(opcode, dex, Reach.of(dex));
         }
+
+        public abstract boolean contains(int opcode, DexVersion dex, Reach reach);
 
         public abstract Integer opcode(DexInfo info);
 
@@ -896,6 +940,11 @@ public enum Opcode {
             }
 
             @Override
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return opcode == opcodeValue && !reach.isEmpty();
+            }
+
+            @Override
             public Integer opcode(DexInfo info) {
                 return opcodeValue;
             }
@@ -913,6 +962,11 @@ public enum Opcode {
         return new Constraint() {
             @Override
             public boolean contains(int opcode) {
+                return false;
+            }
+
+            @Override
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
                 return false;
             }
 
@@ -936,8 +990,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach.apiAtLeast(minApi));
             }
 
             @Override
@@ -964,8 +1018,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach.apiAtMost(maxApi));
             }
 
             @Override
@@ -992,8 +1046,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach.apiAtLeast(minApi).apiAtMost(maxApi));
             }
 
             @Override
@@ -1021,8 +1075,9 @@ public enum Opcode {
                 return constraint.contains(opcode);
             }
 
-            public boolean contains(int opcode, DexVersion dex) {
-                return version == dex && constraint.contains(opcode, dex);
+            @Override
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return version == dex && constraint.contains(opcode, dex, reach);
             }
 
             @Override
@@ -1049,8 +1104,9 @@ public enum Opcode {
                 return constraint.contains(opcode);
             }
 
-            public boolean contains(int opcode, DexVersion dex) {
-                return checkDexVersion(version, dex) && constraint.contains(opcode, dex);
+            @Override
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return checkDexVersion(version, dex) && constraint.contains(opcode, dex, reach);
             }
 
             @Override
@@ -1073,8 +1129,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach);
             }
 
             @Override
@@ -1097,8 +1153,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach);
             }
 
             @Override
@@ -1121,8 +1177,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach);
             }
 
             @Override
@@ -1145,8 +1201,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach.art(true));
             }
 
             @Override
@@ -1169,8 +1225,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return constraint.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return constraint.contains(opcode, dex, reach.art(false));
             }
 
             @Override
@@ -1197,8 +1253,8 @@ public enum Opcode {
             }
 
             @Override
-            public boolean contains(int opcode, DexVersion dex) {
-                return first.contains(opcode, dex) || second.contains(opcode, dex);
+            public boolean contains(int opcode, DexVersion dex, Reach reach) {
+                return first.contains(opcode, dex, reach) || second.contains(opcode, dex, reach);
             }
 
             @Override

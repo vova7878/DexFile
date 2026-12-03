@@ -109,34 +109,9 @@ class OpcodeCandidatesTest {
     }
 
     @Test
-    void dex035CandidatesAreExact() {
-        assertExact(DexVersion.DEX035);
-    }
-
-    @Test
-    void candidatesFilterByDexVersionOnly() {
+    void candidatesAreExactForEveryDexVersion() {
         for (var dex : DexVersion.values()) {
-            var expected = new HashMap<Integer, EnumSet<Opcode>>();
-            for (int api = DexConstants.API_M1; api <= SWEEP_MAX_API; api++) {
-                for (int bits = 0; bits < 16; bits++) {
-                    var options = optionsOf(api, bits);
-                    if (options.getTargetApi() != api) {
-                        continue;
-                    }
-                    for (var opcode : Opcode.values()) {
-                        Integer value = opcode.getValue(dex, options);
-                        if (value != null) {
-                            expected.computeIfAbsent(value, k -> EnumSet.noneOf(Opcode.class)).add(opcode);
-                        }
-                    }
-                }
-            }
-            var values = allValues();
-            values.addAll(expected.keySet());
-            for (int value : values) {
-                var want = expected.getOrDefault(value, EnumSet.noneOf(Opcode.class));
-                assertEquals(want, Opcode.candidates(value, dex), describe(dex, value));
-            }
+            assertExact(dex);
         }
     }
 
