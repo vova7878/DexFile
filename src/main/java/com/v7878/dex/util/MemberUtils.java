@@ -13,6 +13,7 @@ import com.v7878.dex.immutable.bytecode.SwitchElement;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -213,7 +214,9 @@ public class MemberUtils {
         if (values instanceof ArrayIndexedSet<T> set) {
             return set.duplicate().freeze();
         }
-        var list = new ArrayList<T>();
+        var list = new ArrayList<T>(
+                values instanceof Collection<T> c ? c.size() : 0
+        );
         for (var value : values) {
             list.add(Objects.requireNonNull(value));
         }
