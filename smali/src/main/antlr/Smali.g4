@@ -372,9 +372,8 @@ array_literal returns[List<EncodedValue> value]
     ;
 
 annotation_data
-    returns [TypeId type, NavigableSet<AnnotationElement> elements]
-    @init { $elements = new TreeSet<>(); }
-    @after { $elements = Collections.unmodifiableNavigableSet($elements); }
+    returns [TypeId type, IndexedSet<AnnotationElement> elements]
+    @init { $elements = new ArrayIndexedSet<>(); }
     : class_descriptor { $type = $class_descriptor.value; }
     (annotation_element { add($elements, $annotation_element.value); })*
     ;
@@ -537,13 +536,13 @@ field returns[FieldDef value]
         int access_flags;
         int restrictions;
         EncodedValue initial_value = null;
-        var annotations = new TreeSet<Annotation>();
+        var annotations = new ArrayIndexedSet<Annotation>();
     }
     @after {
         $value = FieldDef.raw(
             name, type, access_flags,
             restrictions, initial_value,
-            Collections.unmodifiableNavigableSet(annotations)
+            annotations.freeze()
         );
     }
     : FIELD_DIRECTIVE
@@ -569,13 +568,13 @@ method returns[MethodDef value]
         int restrictions;
         MethodImplementation impl;
         List<Parameter> parameters;
-        var annotations = new TreeSet<Annotation>();
+        var annotations = new ArrayIndexedSet<Annotation>();
     }
     @after{
         $value = MethodDef.raw(
             name, proto.getReturnType(), parameters,
             access_flags, restrictions, impl,
-            Collections.unmodifiableNavigableSet(annotations)
+            annotations.freeze()
         );
     }
     : METHOD_DIRECTIVE
@@ -597,7 +596,7 @@ method returns[MethodDef value]
     END_METHOD_DIRECTIVE
     ;
 
-method_body[ProtoId proto, int args, NavigableSet<Annotation> method_annotations]
+method_body[ProtoId proto, int args, IndexedSet<Annotation> method_annotations]
     returns[
         MethodImplementation value,
         List<Parameter> parameters
@@ -605,7 +604,7 @@ method_body[ProtoId proto, int args, NavigableSet<Annotation> method_annotations
     locals[IContext context]
     @init{
         IntMap<String> parameter_names = null;
-        IntMap<NavigableSet<Annotation>> parameter_annotations = null;
+        IntMap<IndexedSet<Annotation>> parameter_annotations = null;
     }
     @after{
         if ($context == null) {
@@ -653,15 +652,15 @@ register[CodeBuilder ib] returns[int value]
 
 parameter_directive[
         CodeBuilder ib, IntMap<String> parameter_names,
-        IntMap<NavigableSet<Annotation>> parameter_annotations
+        IntMap<IndexedSet<Annotation>> parameter_annotations
     ]
-    @init{ int p; var annotations = new TreeSet<Annotation>(); }
+    @init{ int p; var annotations = new ArrayIndexedSet<Annotation>(); }
     : PARAMETER_DIRECTIVE register[$ib] { p = $register.value; }
     (COMMA name=string_literal { $parameter_names.append(p, $name.value); })?
     // Annotations before .end param belong to the parameter;
     // otherwise they are method annotations
     ((annotation { add(annotations, $annotation.value); })* END_PARAMETER_DIRECTIVE)?
-    { $parameter_annotations.append(p, Collections.unmodifiableNavigableSet(annotations)); }
+    { $parameter_annotations.append(p, annotations.freeze()); }
     ;
 label returns[String value]
     : COLON simple_name { $value = $simple_name.value; }
@@ -745,18 +744,18 @@ class_def
         int access_flags;
         // keep the declaration order, drop repeated .implements directives
         var interfaces = new LinkedHashSet<TypeId>();
-        var fields = new TreeSet<FieldDef>();
-        var methods = new TreeSet<MethodDef>();
-        var annotations = new TreeSet<Annotation>();
+        var fields = new ArrayIndexedSet<FieldDef>();
+        var methods = new ArrayIndexedSet<MethodDef>();
+        var annotations = new ArrayIndexedSet<Annotation>();
     }
     @after {
         $value = ClassDef.raw(
             $type, access_flags, $superclass,
             List.copyOf(interfaces),
             $source,
-            Collections.unmodifiableNavigableSet(fields),
-            Collections.unmodifiableNavigableSet(methods),
-            Collections.unmodifiableNavigableSet(annotations)
+            fields.freeze(),
+            methods.freeze(),
+            annotations.freeze()
         );
     }
     : class_spec {
@@ -829,8 +828,11 @@ instruction[IContext context] locals[Opcode op]
     | {$op.format() == FormatRaw10x}? args_format_raw_0x[$context, $op]
     | {$op.format() == FormatRaw10c}? args_format_raw_0c[$context, $op]
     | {$op.format() == FormatRaw20c}? args_format_raw_0c[$context, $op]
+    | {$op.format() == FormatRaw10tt}? args_format_raw_0tt[$context, $op]
+    | {$op.format() == FormatRaw20tt}? args_format_raw_0tt[$context, $op]
     | {$op.format() == FormatWrapper20x}? args_format_raw_0x[$context, $op]
     | {$op.format() == FormatWrapper40ci}? args_format_raw_0c[$context, $op]
+    | {$op.format() == FormatWrapper50tt}? args_format_raw_0tt[$context, $op]
     )
     | insn_array_data[$context.ib()]
     | insn_packed_switch[$context.ib()]
@@ -1249,7 +1251,7 @@ args_format_raw_0x[IContext context, Opcode op] returns[short value]
     : lit=integral_literal { $value = (short) CodeUtils.checkBits(16, $lit.value); }
     {
         if(!CodeUtils.instruction($context, $op, $ctx))
-            $context.ib().raw($op, $value);
+            $context.ib().RAW.f_raw($op, $value);
     }
     ;
 
@@ -1262,7 +1264,16 @@ args_format_raw_0c[IContext context, Opcode op]
     }
     {
         if(!CodeUtils.instruction($context, $op, $ctx))
-            $context.ib().raw_ref($op, $type, $ref);
+            $context.ib().RAW.f_raw_ref($op, $type, $ref);
+    }
+    ;
+
+args_format_raw_0tt[IContext context, Opcode op]
+    returns[String dst, String src]
+    :  d=label { $dst = $d.value; } COMMA s=label { $src = $s.value; }
+    {
+        if(!CodeUtils.instruction($context, $op, $ctx))
+            $context.ib().RAW.f_raw_tt($op, $dst, $src);
     }
     ;
 

@@ -2,6 +2,7 @@ package com.v7878.dex.raw.legacy;
 
 import static com.v7878.dex.DexConstants.NO_OFFSET;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.DexVersion;
 import com.v7878.dex.Opcode;
 import com.v7878.dex.ReferenceType;
@@ -44,7 +45,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 /**
@@ -56,7 +56,8 @@ import java.util.Objects;
  * model so that instruction fixups already see the final string
  * indexes.
  *
- * <p>The id model differs from the modern one: a member id carries the
+ * <p>
+ * The id model differs from the modern one: a member id carries the
  * descriptor strings of the field type or method prototype in place of
  * type and proto indexes, so field types and prototype components enter
  * the string pool only; a debug local carries its type as a descriptor
@@ -64,7 +65,7 @@ import java.util.Objects;
  * class's methods. Annotations are collected in full, because the two
  * formats write them. A call site, method handle or proto reference
  * anywhere in the model fails the collection at the point it is met:
- * no milestone format carries any of the three.</p>
+ * no milestone format carries any of the three.
  */
 public class Dex012Collector {
     private final DexVersion version;
@@ -264,8 +265,9 @@ public class Dex012Collector {
                 instance_fields, direct_methods, virtual_methods);
     }
 
+
     private static FieldContainer[] toFieldsArray(
-            TypeId declaring_class, NavigableSet<FieldDef> fields) {
+            TypeId declaring_class, IndexedSet<FieldDef> fields) {
         var out = new FieldContainer[fields.size()];
         int i = 0;
         for (var field : fields) {
@@ -278,7 +280,7 @@ public class Dex012Collector {
     private MethodContainer[] toMethodsArray(StringIndexer indexer,
                                              StringFix string_fix, RawFix raw_fix,
                                              TypeId declaring_class,
-                                             NavigableSet<MethodDef> methods) {
+                                             IndexedSet<MethodDef> methods) {
         var out = new MethodContainer[methods.size()];
         int i = 0;
         for (var method : methods) {
@@ -313,7 +315,7 @@ public class Dex012Collector {
         List<Annotation> directory = null;
         if (throws_annotation == null) {
             if (!annotations.isEmpty()) {
-                directory = List.copyOf(annotations);
+                directory = Converter.toList(annotations);
             }
         } else {
             throws_list = Dex007Collector.throwsList(throws_annotation);
@@ -477,7 +479,7 @@ public class Dex012Collector {
         }
     }
 
-    private void fillAnnotationSet(NavigableSet<Annotation> value) {
+    private void fillAnnotationSet(IndexedSet<Annotation> value) {
         for (var tmp : value) {
             fillCommonAnnotation(tmp);
         }

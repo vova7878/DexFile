@@ -5,6 +5,7 @@ import static com.v7878.dex.util.Ids.CLASS;
 import static com.v7878.dex.util.Ids.STRING;
 import static com.v7878.dex.util.Ids.THROWS;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AnnotationVisibility;
 import com.v7878.dex.DexVersion;
 import com.v7878.dex.Opcode;
@@ -43,7 +44,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 /**
@@ -55,11 +55,12 @@ import java.util.Objects;
  * 007/009 model so that instruction fixups already see the final
  * string indexes.
  *
- * <p>Annotations are not pooled: the two formats have no annotation
+ * <p>
+ * Annotations are not pooled: the two formats have no annotation
  * structures, so they drop silently, exactly as the era emitters did.
  * The only annotation content consulted is the canonical
  * {@code dalvik.annotation.Throws} of a method, which a {@code dex\n009}
- * target extracts into the throws list of its method items.</p>
+ * target extracts into the throws list of its method items.
  */
 public class Dex007Collector {
     private static final Integer NO_OFFSET_I = NO_OFFSET;
@@ -337,8 +338,9 @@ public class Dex007Collector {
                 instance_fields, direct_methods, virtual_methods);
     }
 
+
     private static FieldContainer[] toFieldsArray(
-            TypeId declaring_class, NavigableSet<FieldDef> fields) {
+            TypeId declaring_class, IndexedSet<FieldDef> fields) {
         var out = new FieldContainer[fields.size()];
         int i = 0;
         for (var field : fields) {
@@ -351,7 +353,7 @@ public class Dex007Collector {
     private MethodContainer[] toMethodsArray(StringIndexer indexer,
                                              StringFix string_fix, RawFix raw_fix,
                                              TypeId declaring_class,
-                                             NavigableSet<MethodDef> methods) {
+                                             IndexedSet<MethodDef> methods) {
         var out = new MethodContainer[methods.size()];
         int i = 0;
         for (var method : methods) {

@@ -44,6 +44,7 @@ import static com.v7878.dex.DexOffsets.TYPE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.headerSize;
 import static com.v7878.dex.util.MathUtils.roundUp;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.DexVersion;
 import com.v7878.dex.WriteOptions;
 import com.v7878.dex.immutable.Annotation;
@@ -81,6 +82,7 @@ import com.v7878.dex.raw.legacy.Dex012Collector.CodeContainer;
 import com.v7878.dex.raw.legacy.Dex012Collector.FieldContainer;
 import com.v7878.dex.raw.legacy.Dex012Collector.MethodContainer;
 import com.v7878.dex.util.CollectionUtils;
+import com.v7878.dex.util.Converter;
 import com.v7878.dex.util.EmptyArrays;
 
 import java.util.ArrayDeque;
@@ -89,7 +91,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 /**
@@ -154,7 +155,7 @@ public final class Dex012Writer extends LegacyDexWriter {
      * class annotations is shared by every class with the same set.
      */
     private record DirectoryKey(TypeId declaring_class,
-                                NavigableSet<Annotation> class_set) {
+                                IndexedSet<Annotation> class_set) {
     }
 
     /**
@@ -265,7 +266,7 @@ public final class Dex012Writer extends LegacyDexWriter {
     }
 
     private Dex012Writer(WriteOptions options, Dex dex) {
-        super(options);
+        super(options, dex.getClasses().size());
         if (version != DexVersion.DEX012 && version != DexVersion.DEX013) {
             throw new IllegalArgumentException(
                     "Unsupported dex version: " + version);
@@ -453,8 +454,8 @@ public final class Dex012Writer extends LegacyDexWriter {
      * order become the key, and every distinct annotation of the set
      * interns its encoded item.
      */
-    private List<Annotation> internAnnotationSet(NavigableSet<Annotation> set) {
-        return internAnnotationList(List.copyOf(set));
+    private List<Annotation> internAnnotationSet(IndexedSet<Annotation> set) {
+        return internAnnotationList(Converter.toList(set));
     }
 
     private List<Annotation> internAnnotationList(List<Annotation> key) {
@@ -1143,7 +1144,7 @@ public final class Dex012Writer extends LegacyDexWriter {
      * reverse, so the first element's name pops first.
      */
     private void pushEncodedAnnotation(RandomOutput out, ArrayDeque<Object> stack,
-                                       TypeId type, NavigableSet<AnnotationElement> elements) {
+                                       TypeId type, IndexedSet<AnnotationElement> elements) {
         out.writeULeb128(getTypeIndex(type));
         out.writeULeb128(elements.size());
         var it = elements.descendingIterator();

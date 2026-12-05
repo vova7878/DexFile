@@ -2,6 +2,7 @@ package com.v7878.dex.raw;
 
 import static com.v7878.dex.DexConstants.MAX_POOL_SIZE;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.ReferenceType;
 import com.v7878.dex.WriteOptions;
 import com.v7878.dex.immutable.Annotation;
@@ -38,7 +39,6 @@ import com.v7878.dex.immutable.value.EncodedValue;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Set;
 
@@ -181,7 +181,7 @@ public class DexBalancer {
         fillAnnotationSet(value.getAnnotations());
     }
 
-    private void fillAnnotationSet(NavigableSet<Annotation> value) {
+    private void fillAnnotationSet(IndexedSet<Annotation> value) {
         for (var tmp : value) {
             fillCommonAnnotation(tmp);
         }

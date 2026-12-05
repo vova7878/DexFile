@@ -6,6 +6,7 @@ import static com.v7878.dex.util.Ids.CLASS;
 import static com.v7878.dex.util.Ids.STRING;
 import static com.v7878.dex.util.ShortyUtils.invalidShorty;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.immutable.ClassDef;
 import com.v7878.dex.immutable.FieldDef;
 import com.v7878.dex.immutable.FieldId;
@@ -45,7 +46,6 @@ import com.v7878.dex.util.TryBlocksMerger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.NavigableSet;
 
 public class Dex007Reader {
     public static List<TypeId> readTypeList(DexReader reader, int offset) {
@@ -142,7 +142,7 @@ public class Dex007Reader {
             implements TryBlocksMerger.TryItem {
     }
 
-    private static NavigableSet<TryBlock> readTries(DexReader reader, int offset) {
+    private static IndexedSet<TryBlock> readTries(DexReader reader, int offset) {
         var in = reader.dataAt(offset);
 
         var size = in.readSmallUInt();
@@ -234,8 +234,8 @@ public class Dex007Reader {
         var locals_off = in.readSmallUInt();
 
         var instructions = readInstructions(reader, insns_off);
-        NavigableSet<TryBlock> tries = exceptions_off == NO_OFFSET ?
-                Collections.emptyNavigableSet() : readTries(reader, exceptions_off);
+        IndexedSet<TryBlock> tries = exceptions_off == NO_OFFSET ?
+                IndexedSet.empty() : readTries(reader, exceptions_off);
 
 
         DebugInfo debug_info;
@@ -321,6 +321,6 @@ public class Dex007Reader {
         return ClassDef.raw(clazz, access_flags, superclass, interfaces, null,
                 MemberUtils.mergeFields(static_fields, instance_fields),
                 MemberUtils.mergeMethods(direct_methods, virtual_methods),
-                Collections.emptyNavigableSet());
+                IndexedSet.empty());
     }
 }

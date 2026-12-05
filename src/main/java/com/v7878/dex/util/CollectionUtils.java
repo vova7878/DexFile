@@ -1,12 +1,14 @@
 package com.v7878.dex.util;
 
+import com.v7878.collections.IndexedMap;
+import com.v7878.collections.IndexedSet;
+
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.ToIntBiFunction;
@@ -75,48 +77,15 @@ public class CollectionUtils {
         };
     }
 
-    public static <E extends Comparable<E>> E findValue(NavigableSet<E> set, E e) {
-        Objects.requireNonNull(e);
-
-        var floor = set.floor(e);
-        if (floor == null) return null;
-        return e.compareTo(floor) == 0 ? floor : null;
-    }
-
     public static <T> List<T> toUnmodifiableList(Stream<T> stream) {
         //noinspection FuseStreamOperations
         return Collections.unmodifiableList(stream.collect(Collectors.toList()));
-    }
-
-    public static <T> void replaceAll(NavigableSet<T> set, Iterable<T> iterable) {
-        if (iterable == null) return;
-        for (T tmp : iterable) {
-            Objects.requireNonNull(tmp);
-            set.remove(tmp);
-            set.add(tmp);
-        }
-    }
-
-    public static <T> void addAll(NavigableSet<T> set, Iterable<T> iterable) {
-        if (iterable == null) return;
-        for (T tmp : iterable) {
-            set.add(Objects.requireNonNull(tmp));
-        }
     }
 
     public static <T> void addAll(List<T> list, Iterable<T> iterable) {
         if (iterable == null) return;
         for (T tmp : iterable) {
             list.add(Objects.requireNonNull(tmp));
-        }
-    }
-
-    public static <T> void removeAll(NavigableSet<T> set, Iterable<T> iterable) {
-        if (iterable == null) return;
-        // removeAll cannot be used here: it compares objects with
-        // equals() instead of compare()
-        for (T tmp : iterable) {
-            set.remove(tmp);
         }
     }
 
@@ -130,63 +99,19 @@ public class CollectionUtils {
     }
 
     /**
-     * Compares two ordered sets by {@link Object#equals(Object)}, never through
-     * {@link java.util.Set#contains(Object)}, {@link java.util.Set#equals(Object)}
-     * or {@link java.util.Set#hashCode()}.
-     * <p>
-     * Both arguments must be sets with natural ordering, so equal content always
-     * produces the same iteration order. The elements are walked pairwise in
-     * iteration order and compared with {@code equals}; equality is element-wise
-     * structural equality and never uses {@code compareTo}.
-     * <p>
-     * A set with a custom comparator is a misuse in the model and is rejected
-     * with {@link IllegalArgumentException}.
+     * Whether the two sets hold the same content, compared with the
+     * sets' own content equality.
      */
-    public static boolean setEquals(NavigableSet<?> left, NavigableSet<?> right) {
-        checkNaturalOrder(left);
-        checkNaturalOrder(right);
-        if (left == right) return true;
-        if (left == null || right == null || left.size() != right.size()) {
-            return false;
-        }
-        var leftIterator = left.iterator();
-        var rightIterator = right.iterator();
-        while (leftIterator.hasNext() && rightIterator.hasNext()) {
-            if (!Objects.equals(leftIterator.next(), rightIterator.next())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static void checkNaturalOrder(NavigableSet<?> set) {
-        if (set != null && set.comparator() != null) {
-            throw new IllegalArgumentException(
-                    "Custom comparators are not supported: the model requires natural ordering");
-        }
+    public static boolean setEquals(IndexedSet<?> left, IndexedSet<?> right) {
+        return Objects.equals(left, right);
     }
 
     /**
-     * Hashes the elements of a naturally ordered set in iteration order.
-     * Consistent with {@link #setEquals(NavigableSet, NavigableSet)}: naturally
-     * ordered sets with equal content always have the same iteration order, so
-     * they always produce the same hash.
-     * <p>
-     * The combination is order-dependent, which is only well-defined for
-     * ordered sets: a plain hash set has no deterministic iteration order and
-     * must not be passed here.
-     * <p>
-     * The argument must be a set with natural ordering; a set with a custom
-     * comparator is rejected with {@link IllegalArgumentException}, because
-     * otherwise {@code equals} and {@code hashCode} could disagree.
+     * Whether the two maps hold the same content, compared with the
+     * maps' own content equality.
      */
-    public static int setHashCode(NavigableSet<?> set) {
-        checkNaturalOrder(set);
-        int hash = 0;
-        for (var value : set) {
-            hash = 31 * hash + Objects.hashCode(value);
-        }
-        return hash;
+    public static boolean mapEquals(IndexedMap<?, ?> left, IndexedMap<?, ?> right) {
+        return Objects.equals(left, right);
     }
 
     public static <T extends Comparable<? super T>> T[] sortedArray(

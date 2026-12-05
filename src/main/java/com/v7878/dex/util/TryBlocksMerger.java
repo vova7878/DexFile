@@ -1,5 +1,7 @@
 package com.v7878.dex.util;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntMap;
 import com.v7878.collections.IntSet;
 import com.v7878.dex.immutable.ExceptionHandler;
@@ -12,9 +14,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 
 public class TryBlocksMerger {
     // try_item.insn_count is a ushort, so a single try block
@@ -52,7 +52,7 @@ public class TryBlocksMerger {
     //             | (Merge elements with the same start)
     //             v
     // <========><***><+++><--->
-    public static NavigableSet<TryBlock> mergeTryItems(List<? extends TryItem> try_items) {
+    public static IndexedSet<TryBlock> mergeTryItems(List<? extends TryItem> try_items) {
         class TryContainer {
             final Map<TypeId, Integer> handlers = new LinkedHashMap<>();
             Integer catch_all_address = null;
@@ -82,7 +82,7 @@ public class TryBlocksMerger {
             }
             borders = borders_set.toArray();
         }
-        if (borders.length == 0) return Collections.emptyNavigableSet();
+        if (borders.length == 0) return IndexedSet.empty();
         int elements_size = borders.length - 1;
 
         var elements = new IntMap<TryContainer>(elements_size);
@@ -128,7 +128,7 @@ public class TryBlocksMerger {
             }
         }
 
-        var out = new TreeSet<TryBlock>();
+        var out = new ArrayIndexedSet<TryBlock>();
         for (int i = 0; i < elements_size; ) {
             var container = elements.valueAt(i);
             if (container.catch_all_address == null && container.handlers.isEmpty()) {
@@ -158,14 +158,14 @@ public class TryBlocksMerger {
             // is split into consecutive parts with the same handlers
             while (count > 0) {
                 int part = Math.min(count, MAX_TRY_UNIT_COUNT);
-                out.add(TryBlock.raw(start, part,
+                out.append(TryBlock.raw(start, part,
                         container.catch_all_address, fixed_handlers));
                 start += part;
                 count -= part;
             }
             i = end_index;
         }
-        return Collections.unmodifiableNavigableSet(out);
+        return out.freeze();
     }
 
     // Equal compositions: the same handler types in the same insertion

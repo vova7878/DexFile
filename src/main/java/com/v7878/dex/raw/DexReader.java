@@ -42,7 +42,6 @@ import static com.v7878.dex.DexConstants.TYPE_TYPE_ID_ITEM;
 import static com.v7878.dex.DexConstants.TYPE_TYPE_LIST;
 import static com.v7878.dex.DexIO.ClassHeader;
 import static com.v7878.dex.DexIO.DexReaderCache;
-import static com.v7878.dex.DexOffsets.BASE_HEADER_SIZE;
 import static com.v7878.dex.DexOffsets.CALL_SITE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.CLASS_COUNT_OFFSET;
 import static com.v7878.dex.DexOffsets.CLASS_DEF_SIZE;
@@ -151,6 +150,8 @@ import static com.v7878.dex.raw.CompactDexConstants.kTriesSizeSizeShift;
 import static com.v7878.dex.util.Checks.checkIndex;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntMap;
 import com.v7878.dex.AnnotationVisibility;
 import com.v7878.dex.DexIO.InvalidDexFile;
@@ -217,24 +218,22 @@ import com.v7878.dex.util.MemberUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.NavigableSet;
-import java.util.TreeSet;
 import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 
 public final class DexReader implements DexReaderCache {
-    public record AnnotationDirectory(NavigableSet<Annotation> class_annotations,
-                                      IntMap<NavigableSet<Annotation>> field_annotations,
-                                      IntMap<NavigableSet<Annotation>> method_annotations,
-                                      IntMap<List<NavigableSet<Annotation>>> parameter_annotations) {
+    public record AnnotationDirectory(IndexedSet<Annotation> class_annotations,
+                                      IntMap<IndexedSet<Annotation>> field_annotations,
+                                      IntMap<IndexedSet<Annotation>> method_annotations,
+                                      IntMap<List<IndexedSet<Annotation>>> parameter_annotations) {
         public static final AnnotationDirectory EMPTY = new AnnotationDirectory(
-                Collections.emptyNavigableSet(), IntMap.empty(), IntMap.empty(), IntMap.empty());
+                IndexedSet.empty(), IntMap.empty(), IntMap.empty(), IntMap.empty());
     }
 
     public record CodeItem(int registers, int ins, int outs, DebugInfo debug_info,
-                           List<Instruction> instructions, NavigableSet<TryBlock> tries) {
+                           List<Instruction> instructions, IndexedSet<TryBlock> tries) {
         public static final CodeItem EMPTY = new CodeItem(255, 0, 0, null,
-                Collections.emptyList(), Collections.emptyNavigableSet());
+                Collections.emptyList(), IndexedSet.empty());
     }
 
     public record ClassDefHeader(
@@ -264,7 +263,7 @@ public final class DexReader implements DexReaderCache {
         }
 
         @Override
-        public NavigableSet<Annotation> getAnnotations() {
+        public IndexedSet<Annotation> getAnnotations() {
             return annotations.class_annotations();
         }
     }
@@ -285,8 +284,8 @@ public final class DexReader implements DexReaderCache {
     private final IntFunction<EncodedArray> encoded_array_cache;
     private final IntFunction<DebugInfo> debug_info_cache;
     private final IntFunction<Annotation> annotation_cache;
-    private final IntFunction<NavigableSet<Annotation>> annotation_set_cache;
-    private final IntFunction<List<NavigableSet<Annotation>>> annotation_set_list_cache;
+    private final IntFunction<IndexedSet<Annotation>> annotation_set_cache;
+    private final IntFunction<List<IndexedSet<Annotation>>> annotation_set_list_cache;
     private final IntFunction<AnnotationDirectory> annotation_directory_cache;
     private final IntFunction<CodeItem> code_cache;
 
@@ -318,11 +317,10 @@ public final class DexReader implements DexReaderCache {
         this.options = options;
         main_buffer = input.duplicate();
 
-        if (main_buffer.size() < Math.addExact(header_offset, BASE_HEADER_SIZE)
-                && !carriesMilestoneMagic(header_offset)) {
+        if (main_buffer.size() < Math.addExact(header_offset, 8)) {
             throw new NotADexFile(String.format(
-                    "File is too short: %d bytes, need at least %d for a dex header",
-                    main_buffer.size(), header_offset + BASE_HEADER_SIZE));
+                    "File is too short: %d bytes, need at least %d for a dex magic",
+                    main_buffer.size(), header_offset + 8));
         }
         long magic = mainAt(header_offset + MAGIC_OFFSET).readLong();
         try {
@@ -630,24 +628,6 @@ public final class DexReader implements DexReaderCache {
     }
 
     /**
-     * Whether the header position carries the magic of a milestone
-     * version. A milestone header is smaller than the modern one, so
-     * such a file can be shorter than the modern header size and still
-     * be complete; any other magic leaves the size guard in charge.
-     */
-    private boolean carriesMilestoneMagic(int header_offset) {
-        if (main_buffer.size() < Math.addExact(header_offset, Long.BYTES)) {
-            return false;
-        }
-        try {
-            return DexVersion.forMagic(
-                    mainAt(header_offset + MAGIC_OFFSET).readLong()).isMilestone();
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
-    }
-
-    /**
      * Checks that a header-announced section is zero or in-bounds: a zero
      * size requires a zero offset, a non-zero offset must lie after the
      * header, and the whole section must fit into the available data.
@@ -868,12 +848,11 @@ public final class DexReader implements DexReaderCache {
     private EncodedAnnotation readEncodedAnnotation(RandomInput in) {
         TypeId type = getType(in.readSmallULeb128());
         int size = in.readSmallULeb128();
-        NavigableSet<AnnotationElement> elements = new TreeSet<>();
+        var elements = new ArrayIndexedSet<AnnotationElement>(size);
         for (int i = 0; i < size; i++) {
             MemberUtils.addAnnotationElement(
                     elements, readAnnotationElement(in));
         }
-        elements = Collections.unmodifiableNavigableSet(elements);
         return EncodedAnnotation.raw(type, elements);
     }
 
@@ -954,40 +933,40 @@ public final class DexReader implements DexReaderCache {
         return annotation_cache.apply(offset);
     }
 
-    private NavigableSet<Annotation> readAnnotationSet(int offset) {
+    private IndexedSet<Annotation> readAnnotationSet(int offset) {
         var in = dataAt(offset);
         int size = in.readSmallUInt();
-        var out = new TreeSet<Annotation>();
+        var out = new ArrayIndexedSet<Annotation>(size);
         for (int i = 0; i < size; i++) {
             MemberUtils.addAnnotation(
                     out, getAnnotation(in.readSmallUInt()));
         }
-        return Collections.unmodifiableNavigableSet(out);
+        return out.freeze();
     }
 
-    public NavigableSet<Annotation> getAnnotationSet(int offset) {
+    public IndexedSet<Annotation> getAnnotationSet(int offset) {
         return annotation_set_cache.apply(offset);
     }
 
-    private List<NavigableSet<Annotation>> readAnnotationSetList(int offset) {
+    private List<IndexedSet<Annotation>> readAnnotationSetList(int offset) {
         var in = dataAt(offset);
         int size = in.readSmallUInt();
-        var out = new ArrayList<NavigableSet<Annotation>>(size);
+        var out = new ArrayList<IndexedSet<Annotation>>(size);
         for (int i = 0; i < size; i++) {
             int annotations_off = in.readSmallUInt();
-            NavigableSet<Annotation> annotations = annotations_off == NO_OFFSET ?
-                    Collections.emptyNavigableSet() : getAnnotationSet(annotations_off);
+            IndexedSet<Annotation> annotations = annotations_off == NO_OFFSET ?
+                    IndexedSet.empty() : getAnnotationSet(annotations_off);
             out.add(i, annotations);
         }
         return Collections.unmodifiableList(out);
     }
 
-    public List<NavigableSet<Annotation>> getAnnotationSetList(int offset) {
+    public List<IndexedSet<Annotation>> getAnnotationSetList(int offset) {
         return annotation_set_list_cache.apply(offset);
     }
 
-    private IntMap<NavigableSet<Annotation>> readAnnotationSetMap(RandomInput in, int size) {
-        var out = new IntMap<NavigableSet<Annotation>>(size);
+    private IntMap<IndexedSet<Annotation>> readAnnotationSetMap(RandomInput in, int size) {
+        var out = new IntMap<IndexedSet<Annotation>>(size);
         for (int i = 0; i < size; i++) {
             int id = in.readSmallUInt();
             var set = getAnnotationSet(in.readSmallUInt());
@@ -996,8 +975,8 @@ public final class DexReader implements DexReaderCache {
         return out;
     }
 
-    private IntMap<List<NavigableSet<Annotation>>> readAnnotationSetListMap(RandomInput in, int size) {
-        var out = new IntMap<List<NavigableSet<Annotation>>>(size);
+    private IntMap<List<IndexedSet<Annotation>>> readAnnotationSetListMap(RandomInput in, int size) {
+        var out = new IntMap<List<IndexedSet<Annotation>>>(size);
         for (int i = 0; i < size; i++) {
             int id = in.readSmallUInt();
             var list = getAnnotationSetList(in.readSmallUInt());
@@ -1017,13 +996,13 @@ public final class DexReader implements DexReaderCache {
                 int fields_size = in.readSmallUInt();
                 int methods_size = in.readSmallUInt();
                 int parameters_size = in.readSmallUInt();
-                NavigableSet<Annotation> class_annotations = class_annotations_off == NO_OFFSET ?
-                        Collections.emptyNavigableSet() : getAnnotationSet(class_annotations_off);
-                IntMap<NavigableSet<Annotation>> field_annotations = fields_size == 0 ?
+                IndexedSet<Annotation> class_annotations = class_annotations_off == NO_OFFSET ?
+                        IndexedSet.empty() : getAnnotationSet(class_annotations_off);
+                IntMap<IndexedSet<Annotation>> field_annotations = fields_size == 0 ?
                         IntMap.empty() : readAnnotationSetMap(in, fields_size);
-                IntMap<NavigableSet<Annotation>> method_annotations = methods_size == 0 ?
+                IntMap<IndexedSet<Annotation>> method_annotations = methods_size == 0 ?
                         IntMap.empty() : readAnnotationSetMap(in, methods_size);
-                IntMap<List<NavigableSet<Annotation>>> parameter_annotations = parameters_size == 0 ?
+                IntMap<List<IndexedSet<Annotation>>> parameter_annotations = parameters_size == 0 ?
                         IntMap.empty() : readAnnotationSetListMap(in, parameters_size);
                 yield new AnnotationDirectory(class_annotations, field_annotations,
                         method_annotations, parameter_annotations);
@@ -1332,7 +1311,7 @@ public final class DexReader implements DexReaderCache {
 
     private List<FieldDef> readFieldDefList(
             RandomInput in, int count, IntSupplier hiddenapi,
-            IntMap<NavigableSet<Annotation>> annotations_map,
+            IntMap<IndexedSet<Annotation>> annotations_map,
             List<EncodedValue> static_values, boolean static_list) {
         List<FieldDef> out = new ArrayList<>(count);
         int index = 0;
@@ -1357,7 +1336,7 @@ public final class DexReader implements DexReaderCache {
             }
             // Potential duplicates are handled when merging lists
             out.add(FieldDef.raw(id.getName(), id.getType(), access_flags, hiddenapi_flags,
-                    initial_value, annotations_map.get(index, Collections.emptyNavigableSet())));
+                    initial_value, annotations_map.get(index, IndexedSet.empty())));
         }
         // Note: mutable
         return out;
@@ -1484,7 +1463,7 @@ public final class DexReader implements DexReaderCache {
         }
 
         var instructions = InstructionReader.readArray(this, in, insns_count);
-        NavigableSet<TryBlock> tries = new TreeSet<>();
+        var tries = new ArrayIndexedSet<TryBlock>();
 
         if (tries_size > 0) {
             in.alignPosition(TRY_ITEM_ALIGNMENT);
@@ -1513,10 +1492,8 @@ public final class DexReader implements DexReaderCache {
             }
         }
 
-        tries = Collections.unmodifiableNavigableSet(tries);
-
         return new CodeItem(registers_size, ins_size,
-                outs_size, debug_info, instructions, tries);
+                outs_size, debug_info, instructions, tries.freeze());
     }
 
     public CodeItem getCodeItem(int offset) {
@@ -1531,7 +1508,7 @@ public final class DexReader implements DexReaderCache {
 
     public static List<Parameter> buildParamaterList(
             List<String> names, List<TypeId> types,
-            List<NavigableSet<Annotation>> annotations_map) {
+            List<IndexedSet<Annotation>> annotations_map) {
         int types_size = types.size();
         int annotations_size = annotations_map.size();
         List<Parameter> out = new ArrayList<>(types.size());
@@ -1539,7 +1516,7 @@ public final class DexReader implements DexReaderCache {
             var type = types.get(i);
             String name = (names == null || i >= names.size()) ? null : names.get(i);
             var annotations = i < annotations_size ? annotations_map.get(i) :
-                    Collections.<Annotation>emptyNavigableSet();
+                    IndexedSet.<Annotation>empty();
             out.add(Parameter.raw(type, name, annotations));
         }
         return List.copyOf(out);
@@ -1577,8 +1554,8 @@ public final class DexReader implements DexReaderCache {
 
     private List<MethodDef> readMethodDefList(
             RandomInput in, int count, IntSupplier hiddenapi,
-            IntMap<NavigableSet<Annotation>> method_annotations,
-            IntMap<List<NavigableSet<Annotation>>> parameter_annotations) {
+            IntMap<IndexedSet<Annotation>> method_annotations,
+            IntMap<List<IndexedSet<Annotation>>> parameter_annotations) {
         List<MethodDef> out = new ArrayList<>(count);
         int index = 0;
         for (int i = 0; i < count; i++) {
@@ -1616,7 +1593,7 @@ public final class DexReader implements DexReaderCache {
             // Potential duplicates are handled when merging lists
             out.add(MethodDef.raw(id.getName(), id.getReturnType(), parameters,
                     access_flags, hiddenapi_flags, implementation,
-                    method_annotations.get(index, Collections.emptyNavigableSet())));
+                    method_annotations.get(index, IndexedSet.empty())));
         }
         // Note: mutable
         return out;

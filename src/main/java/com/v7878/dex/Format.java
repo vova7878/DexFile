@@ -46,8 +46,11 @@ public enum Format {
     FormatRaw10x(1),
     FormatRaw10c(1, true, false),
     FormatRaw20c(2, true, false),
+    FormatRaw10tt(1),
+    FormatRaw20tt(2),
     FormatWrapper20x(2),
-    FormatWrapper40ci(4, true, false);
+    FormatWrapper40ci(4, true, false),
+    FormatWrapper50tt(5);
 
     private final int units;
     private final boolean payload;

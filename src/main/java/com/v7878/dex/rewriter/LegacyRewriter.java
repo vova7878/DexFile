@@ -41,7 +41,10 @@ import com.v7878.dex.immutable.debug.StartLocal;
 
 import java.util.function.IntFunction;
 
-/// Converts DEX007, DEX009, DEX012 and DEX013 instructions to a modern format.
+/**
+ * Converts DEX007, DEX009, DEX012 and DEX013 instructions to a modern
+ * format.
+ */
 public class LegacyRewriter extends DexRewriter {
     private static Integer label(int offset) {
         return offset;

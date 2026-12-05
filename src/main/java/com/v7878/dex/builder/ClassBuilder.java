@@ -1,5 +1,7 @@
 package com.v7878.dex.builder;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.ClassDef;
@@ -15,9 +17,7 @@ import com.v7878.dex.util.Preconditions;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 import java.util.function.Consumer;
 
 public final class ClassBuilder {
@@ -26,9 +26,9 @@ public final class ClassBuilder {
     private TypeId superclass;
     private final List<TypeId> interfaces;
     private String source_file;
-    private final NavigableSet<FieldDef> fields;
-    private final NavigableSet<MethodDef> methods;
-    private final NavigableSet<Annotation> annotations;
+    private final ArrayIndexedSet<FieldDef> fields;
+    private final ArrayIndexedSet<MethodDef> methods;
+    private final ArrayIndexedSet<Annotation> annotations;
 
     public TypeId getType() {
         return type;
@@ -50,23 +50,23 @@ public final class ClassBuilder {
         return source_file;
     }
 
-    public NavigableSet<FieldDef> getFields() {
+    public IndexedSet<FieldDef> getFields() {
         return fields;
     }
 
-    public NavigableSet<MethodDef> getMethods() {
+    public IndexedSet<MethodDef> getMethods() {
         return methods;
     }
 
-    public NavigableSet<Annotation> getAnnotations() {
+    public IndexedSet<Annotation> getAnnotations() {
         return annotations;
     }
 
     private ClassBuilder() {
         this.interfaces = new ArrayList<>();
-        this.fields = new TreeSet<>();
-        this.methods = new TreeSet<>();
-        this.annotations = new TreeSet<>();
+        this.fields = new ArrayIndexedSet<>();
+        this.methods = new ArrayIndexedSet<>();
+        this.annotations = new ArrayIndexedSet<>();
     }
 
     public static ClassBuilder newInstance() {
@@ -197,7 +197,7 @@ public final class ClassBuilder {
      */
     public ClassBuilder setAnnotations(Iterable<Annotation> annotations) {
         this.annotations.clear();
-        CollectionUtils.addAll(this.annotations, annotations);
+        this.annotations.addAll(annotations);
         return this;
     }
 
@@ -212,7 +212,7 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder withAnnotations(Iterable<Annotation> annotations) {
-        CollectionUtils.replaceAll(this.annotations, annotations);
+        this.annotations.replaceAll(annotations);
         return this;
     }
 
@@ -227,7 +227,7 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder withoutAnnotations(Iterable<Annotation> annotations) {
-        CollectionUtils.removeAll(this.annotations, annotations);
+        this.annotations.removeAll(annotations);
         return this;
     }
 
@@ -243,7 +243,7 @@ public final class ClassBuilder {
      */
     public ClassBuilder setFields(Iterable<FieldDef> fields) {
         this.fields.clear();
-        CollectionUtils.addAll(this.fields, fields);
+        this.fields.addAll(fields);
         return this;
     }
 
@@ -258,7 +258,7 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder withFields(Iterable<FieldDef> fields) {
-        CollectionUtils.replaceAll(this.fields, fields);
+        this.fields.replaceAll(fields);
         return this;
     }
 
@@ -309,7 +309,7 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder withoutFields(Iterable<FieldDef> fields) {
-        CollectionUtils.removeAll(this.fields, fields);
+        this.fields.removeAll(fields);
         return this;
     }
 
@@ -325,7 +325,7 @@ public final class ClassBuilder {
      */
     public ClassBuilder setMethods(Iterable<MethodDef> methods) {
         this.methods.clear();
-        CollectionUtils.addAll(this.methods, methods);
+        this.methods.addAll(methods);
         return this;
     }
 
@@ -340,7 +340,7 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder withMethods(Iterable<MethodDef> methods) {
-        CollectionUtils.replaceAll(this.methods, methods);
+        this.methods.replaceAll(methods);
         return this;
     }
 
@@ -397,7 +397,7 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder withoutMethods(Iterable<MethodDef> methods) {
-        CollectionUtils.removeAll(this.methods, methods);
+        this.methods.removeAll(methods);
         return this;
     }
 

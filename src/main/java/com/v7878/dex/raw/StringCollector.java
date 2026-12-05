@@ -1,5 +1,6 @@
 package com.v7878.dex.raw;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.ReferenceType;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.AnnotationElement;
@@ -37,7 +38,6 @@ import com.v7878.dex.raw.SharedData.StringPosition;
 
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public class StringCollector {
@@ -111,7 +111,7 @@ public class StringCollector {
     }
 
 
-    public void fillAnnotationSet(NavigableSet<Annotation> value) {
+    public void fillAnnotationSet(IndexedSet<Annotation> value) {
         for (var tmp : value) {
             fillCommonAnnotation(tmp);
         }

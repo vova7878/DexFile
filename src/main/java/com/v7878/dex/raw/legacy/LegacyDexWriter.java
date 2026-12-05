@@ -65,11 +65,12 @@ public abstract class LegacyDexWriter implements InstructionContext, StringIndex
     protected LinkedHashMap<MethodId, Integer> method_index;
     protected LinkedHashMap<List<TypeId>, Integer> type_lists;
 
-    protected LegacyDexWriter(WriteOptions options) {
+    protected LegacyDexWriter(WriteOptions options, int class_count) {
         this.options = options;
         this.version = options.getDexVersion();
         this.opcodes = Opcodes.of(version, options);
-        this.out = new ByteArrayIO();
+        this.out = new ByteArrayIO(
+                WriterUtils.estimateOutputSize(options, class_count));
     }
 
     /**

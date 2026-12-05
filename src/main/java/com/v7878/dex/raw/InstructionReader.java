@@ -29,6 +29,7 @@ import com.v7878.dex.immutable.bytecode.InstructionNv5c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5cc;
 import com.v7878.dex.immutable.bytecode.InstructionNv5x;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0c;
+import com.v7878.dex.immutable.bytecode.InstructionRaw0tt;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0x;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
 import com.v7878.dex.immutable.bytecode.SwitchPayload;
@@ -99,9 +100,11 @@ public class InstructionReader {
             case SparseSwitchPayload -> read_sparse_switch_payload(opcode, in);
             case MPackedSwitchPayload -> read_m_packed_switch_payload(opcode, in);
             case MSparseSwitchPayload -> read_m_sparse_switch_payload(opcode, in);
-            case FormatRaw10x, FormatRaw10c, FormatRaw20c -> throw shouldNotReachHere();
             case FormatWrapper20x -> read_wrapper_20x(opcode, in);
             case FormatWrapper40ci -> read_wrapper_40ci(opcode, in, reader);
+            case FormatWrapper50tt -> read_wrapper_50tt(opcode, in, reader);
+            case FormatRaw10x, FormatRaw10c, FormatRaw20c,
+                 FormatRaw10tt, FormatRaw20tt -> throw shouldNotReachHere();
         };
     }
 
@@ -525,5 +528,16 @@ public class InstructionReader {
         int AAAA = in.readUShort();
         var ref_type = ReferenceType.values()[AAAA];
         return InstructionRaw0c.of(opcode, ref_type, indexToRef(ref_type, context, BBBBBBBB));
+    }
+
+    public static InstructionRaw0tt read_wrapper_50tt(
+            Opcode opcode, RandomInput in, DexReader context) {
+        int AAAAlo = in.readUShort();
+        int AAAAhi = in.readUShort();
+        int AAAAAAAA = AAAAlo | (AAAAhi << 16);
+        int BBBBlo = in.readUShort();
+        int BBBBhi = in.readUShort();
+        int BBBBBBBB = BBBBlo | (BBBBhi << 16);
+        return InstructionRaw0tt.of(opcode, AAAAAAAA, BBBBBBBB);
     }
 }

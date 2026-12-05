@@ -77,6 +77,7 @@ import static com.v7878.dex.raw.DexCollector.ClassDefContainer;
 import static com.v7878.dex.raw.DexCollector.StringIndexer;
 import static com.v7878.dex.util.MathUtils.roundUp;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.DexVersion;
 import com.v7878.dex.Opcodes;
 import com.v7878.dex.WriteOptions;
@@ -136,7 +137,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public class DexWriter implements StringIndexer, InstructionContext {
@@ -228,8 +228,8 @@ public class DexWriter implements StringIndexer, InstructionContext {
     private final LinkedHashMap<DebugInfo, Integer> debug_infos;
     private final LinkedHashMap<CodeContainer, Integer> code_items;
     private final LinkedHashMap<Annotation, Integer> annotations;
-    private final LinkedHashMap<NavigableSet<Annotation>, Integer> annotation_sets;
-    private final LinkedHashMap<List<NavigableSet<Annotation>>, Integer> annotation_set_lists;
+    private final LinkedHashMap<IndexedSet<Annotation>, Integer> annotation_sets;
+    private final LinkedHashMap<List<IndexedSet<Annotation>>, Integer> annotation_set_lists;
     private final LinkedHashMap<AnnotationDirectory, Integer> annotation_directories;
 
     private final ClassDefContainer[] class_defs;
@@ -624,7 +624,7 @@ public class DexWriter implements StringIndexer, InstructionContext {
         return out;
     }
 
-    public int getAnnotationSetOffset(NavigableSet<Annotation> value) {
+    public int getAnnotationSetOffset(IndexedSet<Annotation> value) {
         Integer out = annotation_sets.get(value);
         if (out == null) {
             throw new IllegalArgumentException(
@@ -634,7 +634,7 @@ public class DexWriter implements StringIndexer, InstructionContext {
         return out;
     }
 
-    public int getAnnotationSetListOffset(List<NavigableSet<Annotation>> value) {
+    public int getAnnotationSetListOffset(List<IndexedSet<Annotation>> value) {
         Integer out = annotation_set_lists.get(value);
         if (out == null) {
             throw new IllegalArgumentException(
@@ -1539,7 +1539,7 @@ public class DexWriter implements StringIndexer, InstructionContext {
         }
     }
 
-    public void writeAnnotationSet(Map.Entry<NavigableSet<Annotation>, Integer> entry) {
+    public void writeAnnotationSet(Map.Entry<IndexedSet<Annotation>, Integer> entry) {
         var value = entry.getKey();
         data_buffer.alignPosition(ANNOTATION_SET_ALIGNMENT);
         int start = data_buffer.position();
@@ -1562,7 +1562,7 @@ public class DexWriter implements StringIndexer, InstructionContext {
         }
     }
 
-    public void writeAnnotationSetList(Map.Entry<List<NavigableSet<Annotation>>, Integer> entry) {
+    public void writeAnnotationSetList(Map.Entry<List<IndexedSet<Annotation>>, Integer> entry) {
         var value = entry.getKey();
         data_buffer.alignPosition(ANNOTATION_SET_LIST_ALIGNMENT);
         int start = data_buffer.position();
@@ -1599,19 +1599,19 @@ public class DexWriter implements StringIndexer, InstructionContext {
         data_buffer.writeInt(value.method_annotations().size());
         data_buffer.writeInt(value.parameter_annotations().size());
 
-        for (var tmp : value.field_annotations().entrySet()) {
-            data_buffer.writeInt(getFieldIndex(tmp.getKey()));
-            data_buffer.writeInt(getAnnotationSetOffset(tmp.getValue()));
+        for (var tmp : value.field_annotations()) {
+            data_buffer.writeInt(getFieldIndex(tmp.key()));
+            data_buffer.writeInt(getAnnotationSetOffset(tmp.value()));
         }
 
-        for (var tmp : value.method_annotations().entrySet()) {
-            data_buffer.writeInt(getMethodIndex(tmp.getKey()));
-            data_buffer.writeInt(getAnnotationSetOffset(tmp.getValue()));
+        for (var tmp : value.method_annotations()) {
+            data_buffer.writeInt(getMethodIndex(tmp.key()));
+            data_buffer.writeInt(getAnnotationSetOffset(tmp.value()));
         }
 
-        for (var tmp : value.parameter_annotations().entrySet()) {
-            data_buffer.writeInt(getMethodIndex(tmp.getKey()));
-            data_buffer.writeInt(getAnnotationSetListOffset(tmp.getValue()));
+        for (var tmp : value.parameter_annotations()) {
+            data_buffer.writeInt(getMethodIndex(tmp.key()));
+            data_buffer.writeInt(getAnnotationSetListOffset(tmp.value()));
         }
 
         entry.setValue(start);

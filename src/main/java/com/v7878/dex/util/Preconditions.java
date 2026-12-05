@@ -12,13 +12,13 @@ import static com.v7878.dex.DexConstants.ACC_VOLATILE;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
 import static com.v7878.dex.util.MathUtils.isPowerOfTwo;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.Format;
 import com.v7878.dex.Opcode;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
 
 import java.util.List;
-import java.util.NavigableSet;
 
 public class Preconditions {
     public static int getSwitchPayloadUnitCount(Opcode op, int element_count) {
@@ -365,7 +365,7 @@ public class Preconditions {
         return index;
     }
 
-    public static NavigableSet<SwitchElement> checkSequentialOrderedKeys(NavigableSet<SwitchElement> elements) {
+    public static IndexedSet<SwitchElement> checkSequentialOrderedKeys(IndexedSet<SwitchElement> elements) {
         Integer previousKey = null;
         for (SwitchElement element : elements) {
             int key = element.getKey();

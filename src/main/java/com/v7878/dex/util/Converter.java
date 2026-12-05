@@ -4,9 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Predicate;
@@ -74,36 +72,6 @@ public class Converter {
         };
     }
 
-    public static <T extends Comparable<? super T>>
-    NavigableSet<T> mutableNavigableSet(Iterable<T> iterable) {
-        NavigableSet<T> set = new TreeSet<>();
-
-        if (iterable == null) {
-            return set;
-        }
-
-        if (iterable instanceof Collection<T> collection) {
-            set.addAll(collection);
-            set.forEach(Objects::requireNonNull);
-        } else {
-            for (T tmp : iterable) {
-                set.add(Objects.requireNonNull(tmp));
-            }
-        }
-
-        return set;
-    }
-
-    public static <T extends Comparable<? super T>>
-    NavigableSet<T> toNavigableSet(Iterable<T> iterable) {
-        if (iterable == null) {
-            return Collections.emptyNavigableSet();
-        }
-
-        return Collections.unmodifiableNavigableSet(
-                mutableNavigableSet(iterable));
-    }
-
     public static <R, P> List<R> transformList(List<P> list, Function<P, R> transformer) {
         return new ImmutableAbstractList<>(list.size()) {
             @Override
@@ -123,15 +91,15 @@ public class Converter {
         };
     }
 
-    public static <R, P> List<R> mutableTransform(Collection<P> data, Function<P, R> transformer) {
-        var out = new ArrayList<R>(data.size());
+    public static <R, P> List<R> mutableTransform(Iterable<P> data, Function<P, R> transformer) {
+        var out = new ArrayList<R>();
         for (var tmp : data) {
             out.add(transformer.apply(tmp));
         }
         return out;
     }
 
-    public static <R, P> List<R> transform(Collection<P> data, Function<P, R> transformer) {
+    public static <R, P> List<R> transform(Iterable<P> data, Function<P, R> transformer) {
         return Collections.unmodifiableList(mutableTransform(data, transformer));
     }
 
@@ -147,10 +115,11 @@ public class Converter {
         return Collections.unmodifiableList(mutableTransform(array, transformer));
     }
 
-    public static <R, P> R[] transform(Collection<P> data, Function<P, R> transformer, IntFunction<R[]> arr) {
-        R[] out = arr.apply(data.size());
+    public static <R, P> R[] transform(Iterable<P> data, Function<P, R> transformer, IntFunction<R[]> arr) {
+        var list = mutableList(data);
+        R[] out = arr.apply(list.size());
         int i = 0;
-        for (var value : data) {
+        for (var value : list) {
             out[i] = transformer.apply(value);
             i++;
         }

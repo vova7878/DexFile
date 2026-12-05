@@ -24,6 +24,7 @@ import com.v7878.dex.immutable.bytecode.iface.SingleReferenceInstruction;
 import com.v7878.dex.immutable.debug.AdvancePC;
 import com.v7878.dex.immutable.debug.EndLocal;
 import com.v7878.dex.immutable.debug.LineNumber;
+import com.v7878.dex.immutable.debug.RestartLocal;
 import com.v7878.dex.immutable.debug.SetFile;
 import com.v7878.dex.immutable.debug.StartLocal;
 import com.v7878.dex.raw.InstructionWriter;
@@ -108,7 +109,7 @@ public final class Dex007Writer extends LegacyDexWriter {
     }
 
     private Dex007Writer(WriteOptions options, Dex dex) {
-        super(options);
+        super(options, dex.getClasses().size());
         if (version != DexVersion.DEX007 && version != DexVersion.DEX009) {
             throw new IllegalArgumentException(
                     "Unsupported dex version: " + version);
@@ -589,10 +590,14 @@ public final class Dex007Writer extends LegacyDexWriter {
      * SetFile, or the class's source file, becomes the source file
      * index, every LineNumber one positions entry at its accumulated
      * address, and every StartLocal pairs with the nearest still-open
-     * EndLocal of the same register. Debug items the two tables cannot
-     * carry - any other SetFile, a local signature, a prologue or
-     * epilogue marker, a local restart, a line outside the unsigned
-     * short range, or an unpaired, unclosed or empty-ranged local - drop.
+     * EndLocal of the same register. A RestartLocal re-opens the last
+     * started local of its register as a new range with the remembered
+     * name and type; a restart of a still-live local changes nothing,
+     * because the open range already carries them. Debug items the two
+     * tables cannot carry - any other SetFile, a local signature, a
+     * prologue or epilogue marker, a restart without a started local, a
+     * line outside the unsigned short range, or an unpaired, unclosed or
+     * empty-ranged local - drop.
      */
     private void buildDebugTables(CodeEntry entry) {
         var debug_info = entry.container.debug_info;
@@ -635,14 +640,8 @@ public final class Dex007Writer extends LegacyDexWriter {
                 open_starts.add(entry_index);
                 position_group.add(entry_index);
             } else if (item instanceof EndLocal op) {
-                int register = op.getRegister();
-                int found = -1;
-                for (int i = open_starts.size() - 1; i >= 0; i--) {
-                    if (entries.get(open_starts.get(i))[0] == register) {
-                        found = i;
-                        break;
-                    }
-                }
+                int found = indexOfOpenStart(entries, open_starts,
+                        op.getRegister());
                 if (found < 0) continue;
                 int entry_index = open_starts.remove(found);
                 if (address <= entries.get(entry_index)[1]) {
@@ -651,9 +650,35 @@ public final class Dex007Writer extends LegacyDexWriter {
                 }
                 entries.get(entry_index)[2] = address;
                 position_group.add(entry_index);
+            } else if (item instanceof RestartLocal op) {
+                int register = op.getRegister();
+                // A restart of a still-open local changes nothing: the
+                // open range already carries the remembered name and
+                // type
+                if (indexOfOpenStart(entries, open_starts, register) >= 0) {
+                    continue;
+                }
+                int remembered = -1;
+                for (int i = entries.size() - 1; i >= 0; i--) {
+                    if (entries.get(i)[0] == register) {
+                        remembered = i;
+                        break;
+                    }
+                }
+                // A restart without a started local has no remembered
+                // name and type and drops
+                if (remembered < 0) continue;
+                var source = entries.get(remembered);
+                int entry_index = entries.size();
+                entries.add(new int[]{register, address, 0,
+                        source[3], source[4]});
+                alive.add(true);
+                successors.add(new ArrayList<>());
+                open_starts.add(entry_index);
+                position_group.add(entry_index);
             }
-            // A SetFile, a local signature, a prologue or epilogue marker
-            // and a local restart have no 007/009 table form and drop
+            // A SetFile, a local signature and a prologue or epilogue
+            // marker have no 007/009 table form and drop
         }
         linkPositionGroup(position_group, successors);
         for (int i = open_starts.size() - 1; i >= 0; i--) {
@@ -661,6 +686,21 @@ public final class Dex007Writer extends LegacyDexWriter {
         }
         entry.positions = toIntArray(positions);
         entry.locals = localsListOrder(entries, alive, successors);
+    }
+
+    /**
+     * The index in open_starts of the most recent still-open entry of
+     * the register, or -1 when the register has no open local.
+     */
+    private static int indexOfOpenStart(ArrayList<int[]> entries,
+                                        ArrayList<Integer> open_starts,
+                                        int register) {
+        for (int i = open_starts.size() - 1; i >= 0; i--) {
+            if (entries.get(open_starts.get(i))[0] == register) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**

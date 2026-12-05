@@ -16,7 +16,7 @@ public final class InstructionRaw0x extends Instruction
     private final short value;
 
     private InstructionRaw0x(Opcode opcode, short value) {
-        super(Preconditions.checkFormat(opcode, "raw0x",
+        super(Preconditions.checkFormat(opcode, "Raw0x",
                 FormatRaw10x, FormatWrapper20x));
         this.value = value;
     }

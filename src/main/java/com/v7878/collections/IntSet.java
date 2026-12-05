@@ -1,6 +1,7 @@
 package com.v7878.collections;
 
 import com.v7878.dex.util.EmptyArrays;
+import com.v7878.dex.util.HashUtils;
 
 import java.util.Arrays;
 import java.util.Iterator;
@@ -12,6 +13,7 @@ public final class IntSet implements Iterable<Integer> {
     private boolean ro;
     private int[] array;
     private int size;
+    private transient int hash = HashUtils.NO_HASH;
 
     public IntSet() {
         this(0);
@@ -354,19 +356,24 @@ public final class IntSet implements Iterable<Integer> {
                 && contentEquals(other);
     }
 
-    public int contentHashCode() {
-        int hash = 0;
-        int length = size;
-        for (int index = 0; index < length; index++) {
-            int value = array[index];
-            hash = 31 * hash + value;
-        }
-        return hash;
-    }
-
     @Override
     public int hashCode() {
-        return contentHashCode();
+        int h = hash;
+        if (h == HashUtils.NO_HASH) {
+            h = HashUtils.replaceZero(computeHashCode());
+        }
+        if (ro) hash = h;
+        return h;
+    }
+
+    public int computeHashCode() {
+        int h = 1;
+        int length = size;
+        for (int index = 0; index < length; index++) {
+            var value = array[index];
+            h = 31 * h + Integer.hashCode(value);
+        }
+        return h;
     }
 
     public boolean trimToSize() {

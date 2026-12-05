@@ -1,5 +1,6 @@
 package com.v7878.dex.immutable.value;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.Internal;
 import com.v7878.dex.ValueType;
 import com.v7878.dex.immutable.AnnotationElement;
@@ -10,22 +11,21 @@ import com.v7878.dex.util.Converter;
 import com.v7878.dex.util.HashUtils;
 import com.v7878.dex.util.MemberUtils;
 
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public final class EncodedAnnotation extends EncodedValue implements CommonAnnotation {
     private final TypeId type;
-    private final NavigableSet<AnnotationElement> elements;
+    private final IndexedSet<AnnotationElement> elements;
 
     private int hash = HashUtils.NO_HASH; // not part of equals/hashCode/compareTo
 
-    private EncodedAnnotation(TypeId type, NavigableSet<AnnotationElement> elements) {
+    private EncodedAnnotation(TypeId type, IndexedSet<AnnotationElement> elements) {
         this.type = Objects.requireNonNull(type);
-        this.elements = Objects.requireNonNull(elements);
+        this.elements = Objects.requireNonNull(elements).freeze();
     }
 
     @Internal
-    public static EncodedAnnotation raw(TypeId type, NavigableSet<AnnotationElement> elements) {
+    public static EncodedAnnotation raw(TypeId type, IndexedSet<AnnotationElement> elements) {
         return new EncodedAnnotation(type, elements);
     }
 
@@ -64,7 +64,7 @@ public final class EncodedAnnotation extends EncodedValue implements CommonAnnot
     }
 
     @Override
-    public NavigableSet<AnnotationElement> getElements() {
+    public IndexedSet<AnnotationElement> getElements() {
         return elements;
     }
 
@@ -80,7 +80,7 @@ public final class EncodedAnnotation extends EncodedValue implements CommonAnnot
     private int computeHashCode() {
         int h = 1;
         h = 31 * h + Objects.hashCode(getType());
-        h = 31 * h + Integer.hashCode(CollectionUtils.setHashCode(getElements()));
+        h = 31 * h + Integer.hashCode(Objects.hashCode(getElements()));
         return h;
     }
 

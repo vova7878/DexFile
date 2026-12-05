@@ -2,6 +2,9 @@ package com.v7878.dex.raw;
 
 import static com.v7878.dex.DexConstants.NO_OFFSET;
 
+import com.v7878.collections.ArrayIndexedMap;
+import com.v7878.collections.IndexedMap;
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.ReferenceType;
 import com.v7878.dex.WriteOptions.RawFix;
 import com.v7878.dex.WriteOptions.StringFix;
@@ -45,10 +48,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.NavigableMap;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeMap;
 
 public class DexCollector {
     private static final Integer NO_OFFSET_I = NO_OFFSET;
@@ -144,7 +144,7 @@ public class DexCollector {
             return hash;
         }
 
-        private static TryBlockContainer[] toTriesArray(NavigableSet<TryBlock> tries) {
+        private static TryBlockContainer[] toTriesArray(IndexedSet<TryBlock> tries) {
             return Converter.transform(tries, TryBlockContainer::of, TryBlockContainer[]::new);
         }
 
@@ -252,7 +252,7 @@ public class DexCollector {
         }
 
         private static FieldDefContainer[] toFieldsArray(
-                TypeId declaring_class, NavigableSet<FieldDef> fields) {
+                TypeId declaring_class, IndexedSet<FieldDef> fields) {
             return Converter.transform(fields,
                     value -> FieldDefContainer.of(declaring_class, value),
                     FieldDefContainer[]::new);
@@ -260,7 +260,7 @@ public class DexCollector {
 
         private static MethodDefContainer[] toMethodsArray(
                 StringIndexer strings, StringFix string_fix, RawFix raw_fix, boolean compact,
-                boolean debug, TypeId declaring_class, NavigableSet<MethodDef> methods) {
+                boolean debug, TypeId declaring_class, IndexedSet<MethodDef> methods) {
             return Converter.transform(methods,
                     value -> MethodDefContainer.of(strings, string_fix,
                             raw_fix, compact, debug, declaring_class, value),
@@ -301,10 +301,10 @@ public class DexCollector {
 
     public record AnnotationDirectory(
             TypeId declaring_class,
-            NavigableSet<Annotation> class_annotations,
-            NavigableMap<FieldId, NavigableSet<Annotation>> field_annotations,
-            NavigableMap<MethodId, NavigableSet<Annotation>> method_annotations,
-            NavigableMap<MethodId, List<NavigableSet<Annotation>>> parameter_annotations
+            IndexedSet<Annotation> class_annotations,
+            IndexedMap<FieldId, IndexedSet<Annotation>> field_annotations,
+            IndexedMap<MethodId, IndexedSet<Annotation>> method_annotations,
+            IndexedMap<MethodId, List<IndexedSet<Annotation>>> parameter_annotations
     ) {
         @Override
         public boolean equals(Object obj) {
@@ -322,7 +322,7 @@ public class DexCollector {
             return h;
         }
 
-        private static List<NavigableSet<Annotation>> toAnnotationsList(List<Parameter> parameters) {
+        private static List<IndexedSet<Annotation>> toAnnotationsList(List<Parameter> parameters) {
             var list = Converter.transformList(parameters, param -> {
                 var anno = param.getAnnotations();
                 return anno.isEmpty() ? null : anno;
@@ -339,29 +339,29 @@ public class DexCollector {
 
         private static void fill(
                 FieldDefContainer[] fields,
-                NavigableMap<FieldId, NavigableSet<Annotation>> field_annotations
+                IndexedMap<FieldId, IndexedSet<Annotation>> field_annotations
         ) {
             for (var field : fields) {
                 var annotations = field.value().getAnnotations();
                 if (!annotations.isEmpty()) {
-                    field_annotations.put(field.id(), annotations);
+                    field_annotations.append(field.id(), annotations);
                 }
             }
         }
 
         private static void fill(
                 MethodDefContainer[] methods,
-                NavigableMap<MethodId, NavigableSet<Annotation>> method_annotations,
-                NavigableMap<MethodId, List<NavigableSet<Annotation>>> parameter_annotations
+                IndexedMap<MethodId, IndexedSet<Annotation>> method_annotations,
+                IndexedMap<MethodId, List<IndexedSet<Annotation>>> parameter_annotations
         ) {
             for (var method : methods) {
                 var m_annotations = method.value().getAnnotations();
                 if (!m_annotations.isEmpty()) {
-                    method_annotations.put(method.id(), m_annotations);
+                    method_annotations.append(method.id(), m_annotations);
                 }
                 var p_annotations = toAnnotationsList(method.value().getParameters());
                 if (p_annotations != null) {
-                    parameter_annotations.put(method.id(), p_annotations);
+                    parameter_annotations.append(method.id(), p_annotations);
                 }
             }
         }
@@ -373,9 +373,12 @@ public class DexCollector {
                                              MethodDefContainer[] virtual_methods) {
             var class_annotations = value.getAnnotations();
             class_annotations = class_annotations.isEmpty() ? null : class_annotations;
-            var field_annotations = new TreeMap<FieldId, NavigableSet<Annotation>>();
-            var method_annotations = new TreeMap<MethodId, NavigableSet<Annotation>>();
-            var parameter_annotations = new TreeMap<MethodId, List<NavigableSet<Annotation>>>();
+            var field_annotations = new ArrayIndexedMap<FieldId, IndexedSet<Annotation>>(
+                    static_fields.length + instance_fields.length);
+            var method_annotations = new ArrayIndexedMap<MethodId, IndexedSet<Annotation>>(
+                    direct_methods.length + virtual_methods.length);
+            var parameter_annotations = new ArrayIndexedMap<MethodId, List<IndexedSet<Annotation>>>(
+                    direct_methods.length + virtual_methods.length);
             fill(static_fields, field_annotations);
             fill(instance_fields, field_annotations);
             fill(direct_methods, method_annotations, parameter_annotations);
@@ -386,7 +389,8 @@ public class DexCollector {
                     parameter_annotations.isEmpty() ? null : value.getType();
             if (type == null && class_annotations == null) return null;
             return new AnnotationDirectory(type, class_annotations,
-                    field_annotations, method_annotations, parameter_annotations);
+                    field_annotations.freeze(), method_annotations.freeze(),
+                    parameter_annotations.freeze());
         }
     }
 
@@ -402,8 +406,8 @@ public class DexCollector {
     public final LinkedHashMap<DebugInfo, Integer> debug_infos;
     public final LinkedHashMap<CodeContainer, Integer> code_items;
     public final LinkedHashMap<Annotation, Integer> annotations;
-    public final LinkedHashMap<NavigableSet<Annotation>, Integer> annotation_sets;
-    public final LinkedHashMap<List<NavigableSet<Annotation>>, Integer> annotation_set_lists;
+    public final LinkedHashMap<IndexedSet<Annotation>, Integer> annotation_sets;
+    public final LinkedHashMap<List<IndexedSet<Annotation>>, Integer> annotation_set_lists;
     public final LinkedHashMap<AnnotationDirectory, Integer> annotation_directories;
 
     public final List<ClassDefContainer> class_defs;
@@ -517,7 +521,7 @@ public class DexCollector {
         }
     }
 
-    public void addAnnotationSet(NavigableSet<Annotation> value) {
+    public void addAnnotationSet(IndexedSet<Annotation> value) {
         if (annotation_sets.putIfAbsent(value, NO_OFFSET_I) == null) {
             for (var tmp : value) {
                 addAnnotation(tmp);
@@ -525,7 +529,7 @@ public class DexCollector {
         }
     }
 
-    public void addAnnotationSetList(List<NavigableSet<Annotation>> value) {
+    public void addAnnotationSetList(List<IndexedSet<Annotation>> value) {
         if (annotation_set_lists.putIfAbsent(value, NO_OFFSET_I) == null) {
             for (int i = 0, n = value.size(); i < n; i++) {
                 var tmp = value.get(i);
@@ -538,14 +542,14 @@ public class DexCollector {
         if (annotation_directories.putIfAbsent(value, NO_OFFSET_I) == null) {
             var class_annotations = value.class_annotations();
             if (class_annotations != null) addAnnotationSet(class_annotations);
-            for (var entry : value.field_annotations.entrySet()) {
-                addAnnotationSet(entry.getValue());
+            for (var entry : value.field_annotations) {
+                addAnnotationSet(entry.value());
             }
-            for (var entry : value.method_annotations.entrySet()) {
-                addAnnotationSet(entry.getValue());
+            for (var entry : value.method_annotations) {
+                addAnnotationSet(entry.value());
             }
-            for (var entry : value.parameter_annotations.entrySet()) {
-                addAnnotationSetList(entry.getValue());
+            for (var entry : value.parameter_annotations) {
+                addAnnotationSetList(entry.value());
             }
         }
     }

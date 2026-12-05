@@ -21,6 +21,8 @@ import static com.v7878.dex.util.Ids.CLASS;
 import static com.v7878.dex.util.Ids.STRING;
 import static com.v7878.dex.util.ShortyUtils.invalidShorty;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntMap;
 import com.v7878.dex.AnnotationVisibility;
 import com.v7878.dex.immutable.Annotation;
@@ -64,14 +66,13 @@ import com.v7878.dex.raw.DexReader;
 import com.v7878.dex.raw.DexReader.AnnotationDirectory;
 import com.v7878.dex.raw.DexReader.CodeItem;
 import com.v7878.dex.raw.InstructionReader;
+import com.v7878.dex.util.Converter;
 import com.v7878.dex.util.MemberUtils;
 import com.v7878.dex.util.TryBlocksMerger;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.NavigableSet;
-import java.util.TreeSet;
 
 public class Dex013Reader {
     public static List<TypeId> readTypeList(DexReader reader, int offset) {
@@ -108,7 +109,7 @@ public class Dex013Reader {
     }
 
     private static List<FieldDef> readFieldDefList(DexReader reader, int offset, boolean _static,
-                                                   IntMap<NavigableSet<Annotation>> annotations) {
+                                                   IntMap<IndexedSet<Annotation>> annotations) {
         var in = reader.dataAt(offset);
         int count = in.readSmallUInt();
         var list = new ArrayList<FieldDef>(count);
@@ -152,7 +153,7 @@ public class Dex013Reader {
             }
 
             list.add(FieldDef.of(fid.getName(), fid.getType(), access_flags, 0, value,
-                    annotations.get(field_idx, Collections.emptyNavigableSet())));
+                    annotations.get(field_idx, IndexedSet.empty())));
         }
         return list;
     }
@@ -161,7 +162,7 @@ public class Dex013Reader {
             implements TryBlocksMerger.TryItem {
     }
 
-    private static NavigableSet<TryBlock> readTries(DexReader reader, int offset) {
+    private static IndexedSet<TryBlock> readTries(DexReader reader, int offset) {
         var in = reader.dataAt(offset);
 
         var size = in.readSmallUInt();
@@ -312,8 +313,8 @@ public class Dex013Reader {
         var debug_info_off = in.readSmallUInt();
 
         var instructions = readInstructions(reader, insns_off);
-        NavigableSet<TryBlock> tries = exceptions_off == NO_OFFSET ?
-                Collections.emptyNavigableSet() : readTries(reader, exceptions_off);
+        IndexedSet<TryBlock> tries = exceptions_off == NO_OFFSET ?
+                IndexedSet.empty() : readTries(reader, exceptions_off);
 
         DebugInfo debug_info;
         if (reader.options().hasDebugInfo() && debug_info_off != NO_OFFSET) {
@@ -330,8 +331,8 @@ public class Dex013Reader {
 
     private static List<MethodDef> readMethodDefList(
             DexReader reader, int offset, @SuppressWarnings("unused") boolean direct,
-            IntMap<NavigableSet<Annotation>> method_annotations,
-            IntMap<List<NavigableSet<Annotation>>> parameter_annotations) {
+            IntMap<IndexedSet<Annotation>> method_annotations,
+            IntMap<List<IndexedSet<Annotation>>> parameter_annotations) {
         var in = reader.dataAt(offset);
         int count = in.readSmallUInt();
         var list = new ArrayList<MethodDef>(count);
@@ -342,8 +343,8 @@ public class Dex013Reader {
             int throws_list_off = in.readSmallUInt();
             int code_off = in.readSmallUInt();
 
-            var annotations = new ArrayList<>(method_annotations.get(
-                    method_idx, Collections.emptyNavigableSet()));
+            var annotations = Converter.mutableList(method_annotations.get(
+                    method_idx, IndexedSet.empty()));
             if (reader.options().hasAnnotations() && throws_list_off != NO_OFFSET) {
                 annotations.add(Annotation.Throws(reader.getTypeList(throws_list_off)));
             }
@@ -419,27 +420,27 @@ public class Dex013Reader {
         int method_annotations_off = in.readSmallUInt();
         int parameter_annotations_off = in.readSmallUInt();
 
-        var class_annotations = class_annotations_off == NO_OFFSET ?
-                Collections.<Annotation>emptyNavigableSet() :
+        IndexedSet<Annotation> class_annotations = class_annotations_off == NO_OFFSET ?
+                IndexedSet.empty() :
                 reader.getAnnotationSet(class_annotations_off);
         var field_annotations = field_annotations_off == NO_OFFSET ?
-                IntMap.<NavigableSet<Annotation>>empty() :
+                IntMap.<IndexedSet<Annotation>>empty() :
                 readAnnotationSetMap(reader, field_annotations_off);
         var method_annotations = method_annotations_off == NO_OFFSET ?
-                IntMap.<NavigableSet<Annotation>>empty() :
+                IntMap.<IndexedSet<Annotation>>empty() :
                 readAnnotationSetMap(reader, method_annotations_off);
         var parameter_annotations = parameter_annotations_off == NO_OFFSET ?
-                IntMap.<List<NavigableSet<Annotation>>>empty() :
+                IntMap.<List<IndexedSet<Annotation>>>empty() :
                 readParameterAnnotationMap(reader, parameter_annotations_off);
         return new AnnotationDirectory(class_annotations, field_annotations,
                 method_annotations, parameter_annotations);
     }
 
-    private static IntMap<NavigableSet<Annotation>> readAnnotationSetMap(
+    private static IntMap<IndexedSet<Annotation>> readAnnotationSetMap(
             DexReader reader, int offset) {
         var in = reader.dataAt(offset);
         int count = in.readSmallUInt();
-        var out = new IntMap<NavigableSet<Annotation>>(count);
+        var out = new IntMap<IndexedSet<Annotation>>(count);
         for (int i = 0; i < count; i++) {
             int member_idx = in.readSmallUInt();
             out.put(member_idx, reader.getAnnotationSet(in.readSmallUInt()));
@@ -447,11 +448,11 @@ public class Dex013Reader {
         return out;
     }
 
-    private static IntMap<List<NavigableSet<Annotation>>> readParameterAnnotationMap(
+    private static IntMap<List<IndexedSet<Annotation>>> readParameterAnnotationMap(
             DexReader reader, int offset) {
         var in = reader.dataAt(offset);
         int count = in.readSmallUInt();
-        var out = new IntMap<List<NavigableSet<Annotation>>>(count);
+        var out = new IntMap<List<IndexedSet<Annotation>>>(count);
         for (int i = 0; i < count; i++) {
             int method_idx = in.readSmallUInt();
             int set_list_off = in.readSmallUInt();
@@ -470,13 +471,13 @@ public class Dex013Reader {
     private static EncodedAnnotation readEncodedAnnotation(DexReader reader, RandomInput in) {
         TypeId type = reader.getType(in.readSmallULeb128());
         int size = in.readSmallULeb128();
-        var elements = new TreeSet<AnnotationElement>();
+        var elements = new ArrayIndexedSet<AnnotationElement>(size);
         for (int i = 0; i < size; i++) {
             String name = reader.getString(in.readSmallULeb128());
             MemberUtils.addAnnotationElement(elements,
                     AnnotationElement.of(name, readValue(reader, in)));
         }
-        return EncodedAnnotation.raw(type, Collections.unmodifiableNavigableSet(elements));
+        return EncodedAnnotation.raw(type, elements);
     }
 
     /**

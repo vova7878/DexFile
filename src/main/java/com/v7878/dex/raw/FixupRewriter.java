@@ -31,6 +31,7 @@ import com.v7878.dex.immutable.bytecode.InstructionN0t;
 import com.v7878.dex.immutable.bytecode.InstructionN1c;
 import com.v7878.dex.immutable.bytecode.InstructionN1t;
 import com.v7878.dex.immutable.bytecode.InstructionN2t;
+import com.v7878.dex.immutable.bytecode.InstructionRaw0tt;
 import com.v7878.dex.immutable.bytecode.SwitchPayload;
 import com.v7878.dex.immutable.bytecode.iface.RawInstruction;
 import com.v7878.dex.immutable.debug.AdvancePC;
@@ -243,6 +244,22 @@ public class FixupRewriter {
                 ib.replace_label(label(offset));
                 ib.raw(insn);
             }
+            case RAW_BRANCH_16, RAW_BRANCH_32,
+                 WRAPPER_RAW_BRANCH_16, WRAPPER_RAW_BRANCH_32 -> {
+                // both operands are code offsets, so the copy follows the
+                // labels of the original stream: instructions that change
+                // size elsewhere in the method cannot corrupt them. The
+                // raw and wrapper spellings follow raw_fix
+                var tmp = (InstructionRaw0tt) insn;
+                var op = opcode;
+                if (raw_fix == USE_WRAPPER) {
+                    op = tmp.wrapper().getOpcode();
+                } else if (raw_fix == USE_RAW) {
+                    op = tmp.raw().getOpcode();
+                }
+                ib.RAW.f_raw_tt(op, label(offset + tmp.getDstOffset()),
+                        label(offset + tmp.getSrcOffset()));
+            }
             case RAW, RAW_ALIGNED, RAW_REF, RAW_REF_JUMBO -> {
                 var tmp = ((RawInstruction<?>) insn);
                 if (raw_fix == USE_WRAPPER) {
@@ -329,14 +346,16 @@ public class FixupRewriter {
                         }
                     }
                 }
-                case RAW, RAW_ALIGNED, RAW_REF, RAW_REF_JUMBO -> {
+                case RAW, RAW_ALIGNED, RAW_REF, RAW_REF_JUMBO,
+                     RAW_BRANCH_16, RAW_BRANCH_32 -> {
                     if (raw_fix == USE_WRAPPER) {
                         needs_fix = true;
                         break loop;
                     }
                 }
                 case WRAPPER_RAW, WRAPPER_RAW_ALIGNED,
-                     WRAPPER_RAW_REF, WRAPPER_RAW_REF_JUMBO -> {
+                     WRAPPER_RAW_REF, WRAPPER_RAW_REF_JUMBO,
+                     WRAPPER_RAW_BRANCH_16, WRAPPER_RAW_BRANCH_32 -> {
                     if (raw_fix == USE_RAW) {
                         needs_fix = true;
                         break loop;

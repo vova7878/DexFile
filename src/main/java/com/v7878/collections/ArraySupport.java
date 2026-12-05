@@ -1,5 +1,7 @@
 package com.v7878.collections;
 
+import java.util.function.ToIntFunction;
+
 class ArraySupport {
     private static int growSize(int size) {
         return Math.max(size + 1, size * 2);
@@ -93,6 +95,46 @@ class ArraySupport {
             if (midVal < key)
                 low = mid + 1;
             else if (midVal > key)
+                high = mid - 1;
+            else
+                return mid; // key found
+        }
+        return -(low + 1);  // key not found
+    }
+
+    // Version without range checks
+    @SuppressWarnings("unchecked")
+    public static int binarySearch(Object[] a, int from, int to, Object key) {
+        int low = from;
+        int high = to - 1;
+
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            int cmp = ((Comparable<Object>) a[mid]).compareTo(key);
+
+            if (cmp < 0)
+                low = mid + 1;
+            else if (cmp > 0)
+                high = mid - 1;
+            else
+                return mid; // key found
+        }
+        return -(low + 1);  // key not found
+    }
+
+    // Version without range checks
+    @SuppressWarnings("unchecked")
+    public static int binarySearch(Object[] a, int from, int to, ToIntFunction<?> c) {
+        int low = from;
+        int high = to - 1;
+
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            int cmp = ((ToIntFunction<Object>) c).applyAsInt(a[mid]);
+
+            if (cmp < 0)
+                low = mid + 1;
+            else if (cmp > 0)
                 high = mid - 1;
             else
                 return mid; // key found

@@ -1,18 +1,17 @@
 package com.v7878.dex.builder;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.FieldDef;
 import com.v7878.dex.immutable.FieldId;
 import com.v7878.dex.immutable.TypeId;
 import com.v7878.dex.immutable.value.EncodedValue;
-import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.Converter;
 import com.v7878.dex.util.Preconditions;
 
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 import java.util.function.Consumer;
 
 public final class FieldBuilder {
@@ -21,7 +20,7 @@ public final class FieldBuilder {
     private int access_flags;
     private int hiddenapi_flags;
     private EncodedValue initial_value;
-    private final NavigableSet<Annotation> annotations;
+    private final ArrayIndexedSet<Annotation> annotations;
 
     public String getName() {
         return name;
@@ -43,12 +42,12 @@ public final class FieldBuilder {
         return initial_value;
     }
 
-    public NavigableSet<Annotation> getAnnotations() {
+    public IndexedSet<Annotation> getAnnotations() {
         return annotations;
     }
 
     private FieldBuilder() {
-        this.annotations = new TreeSet<>();
+        this.annotations = new ArrayIndexedSet<>();
     }
 
     public static FieldBuilder newInstance() {
@@ -154,7 +153,7 @@ public final class FieldBuilder {
      */
     public FieldBuilder setAnnotations(Iterable<Annotation> annotations) {
         this.annotations.clear();
-        CollectionUtils.addAll(this.annotations, annotations);
+        this.annotations.addAll(annotations);
         return this;
     }
 
@@ -169,7 +168,7 @@ public final class FieldBuilder {
      * {@code null} is treated as an empty collection.
      */
     public FieldBuilder withAnnotations(Iterable<Annotation> annotations) {
-        CollectionUtils.replaceAll(this.annotations, annotations);
+        this.annotations.replaceAll(annotations);
         return this;
     }
 
@@ -184,7 +183,7 @@ public final class FieldBuilder {
      * {@code null} is treated as an empty collection.
      */
     public FieldBuilder withoutAnnotations(Iterable<Annotation> annotations) {
-        CollectionUtils.removeAll(this.annotations, annotations);
+        this.annotations.removeAll(annotations);
         return this;
     }
 

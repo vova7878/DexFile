@@ -76,10 +76,12 @@ public abstract sealed class EncodedValue implements Comparable<EncodedValue>
         if (obj instanceof Field value) return EncodedField.of(FieldId.of(value));
         if (obj instanceof Enum<?> value) return EncodedEnum.of(FieldId.of(value));
         if (obj instanceof MethodHandle) {
+            // TODO
             throw new UnsupportedOperationException(
                     "Conversion of MethodHandle is not implemented yet");
         }
         if (obj.getClass().isAnnotation()) {
+            // TODO
             throw new UnsupportedOperationException(
                     "Conversion of annotation instances is not implemented yet");
         }

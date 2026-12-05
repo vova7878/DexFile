@@ -7,6 +7,7 @@ import static com.v7878.dex.util.MathUtils.hwidth64;
 import static com.v7878.dex.util.MathUtils.swidth;
 import static com.v7878.dex.util.MathUtils.uwidth;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.ReferenceType;
 import com.v7878.dex.immutable.CallSiteId;
 import com.v7878.dex.immutable.FieldId;
@@ -37,12 +38,12 @@ import com.v7878.dex.immutable.bytecode.InstructionNv5c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5cc;
 import com.v7878.dex.immutable.bytecode.InstructionNv5x;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0c;
+import com.v7878.dex.immutable.bytecode.InstructionRaw0tt;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0x;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
 import com.v7878.dex.immutable.bytecode.SwitchPayload;
 import com.v7878.dex.io.RandomOutput;
 
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public class InstructionWriter {
@@ -99,9 +100,13 @@ public class InstructionWriter {
             case FormatRaw10x -> write_raw_10x(((InstructionRaw0x) instruction), out);
             case FormatRaw10c -> write_raw_10c(((InstructionRaw0c) instruction), writer, out);
             case FormatRaw20c -> write_raw_20c(((InstructionRaw0c) instruction), writer, out);
+            case FormatRaw10tt -> write_raw_10tt(((InstructionRaw0tt) instruction), out);
+            case FormatRaw20tt -> write_raw_20tt(((InstructionRaw0tt) instruction), out);
             case FormatWrapper20x -> write_wrapper_20x(((InstructionRaw0x) instruction), out, op);
             case FormatWrapper40ci ->
                     write_wrapper_40ci(((InstructionRaw0c) instruction), writer, out, op);
+            case FormatWrapper50tt ->
+                    write_wrapper_50tt(((InstructionRaw0tt) instruction), out, op);
             default -> throw shouldNotReachHere();
         }
     }
@@ -624,7 +629,7 @@ public class InstructionWriter {
     }
 
     public static void write_sparse_switch_payload(RandomOutput out, int opcode,
-                                                   NavigableSet<SwitchElement> elements) {
+                                                   IndexedSet<SwitchElement> elements) {
         Objects.requireNonNull(elements);
         int size = unsigned(elements.size(), 16);
         int[] keys = elements.stream().mapToInt(SwitchElement::getKey).toArray();
@@ -763,5 +768,30 @@ public class InstructionWriter {
     public static void write_wrapper_40ci(InstructionRaw0c value, InstructionContext indexer, RandomOutput out, int opcode) {
         var rtype = value.getReferenceType1();
         write_41c_40ci(out, opcode, rtype.ordinal(), refToIndex(rtype, indexer, value.getReference1()));
+    }
+
+    public static void write_raw_10tt(InstructionRaw0tt value, RandomOutput out) {
+        int sAAAA = value.getDstOffset() - value.getSrcOffset();
+        sAAAA = signed(sAAAA, 16);
+        out.writeShort(sAAAA);
+    }
+
+    public static void write_raw_20tt(InstructionRaw0tt value, RandomOutput out) {
+        int sAAAAAAAA = value.getDstOffset() - value.getSrcOffset();
+        out.writeInt(sAAAAAAAA);
+    }
+
+    public static void write_50tt(RandomOutput out, int opcode, int AAAAAAAA, int BBBBBBBB) {
+        // no need to check AAAAAAAA
+        // no need to check BBBBBBBB
+        write_base(out, opcode);
+        out.writeShort(AAAAAAAA & 0xffff);
+        out.writeShort(AAAAAAAA >>> 16);
+        out.writeShort(BBBBBBBB & 0xffff);
+        out.writeShort(BBBBBBBB >>> 16);
+    }
+
+    public static void write_wrapper_50tt(InstructionRaw0tt value, RandomOutput out, int opcode) {
+        write_50tt(out, opcode, value.getDstOffset(), value.getSrcOffset());
     }
 }

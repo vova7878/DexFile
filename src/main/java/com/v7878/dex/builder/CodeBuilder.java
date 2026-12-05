@@ -23,6 +23,8 @@ import static com.v7878.dex.util.MathUtils.swidth;
 import static com.v7878.dex.util.MathUtils.uwidth;
 import static com.v7878.dex.util.ShortyUtils.invalidShorty;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntMap;
 import com.v7878.dex.Format;
 import com.v7878.dex.Opcode;
@@ -59,6 +61,7 @@ import com.v7878.dex.immutable.bytecode.InstructionNv5c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5cc;
 import com.v7878.dex.immutable.bytecode.InstructionNv5x;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0c;
+import com.v7878.dex.immutable.bytecode.InstructionRaw0tt;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0x;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
 import com.v7878.dex.immutable.bytecode.SwitchPayload;
@@ -84,10 +87,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -477,7 +478,7 @@ public final class CodeBuilder {
         }
 
         List<Instruction> insns = mergeInstructions(root);
-        NavigableSet<TryBlock> try_blocks = TryBlocksMerger.mergeTryItems(try_items);
+        IndexedSet<TryBlock> try_blocks = TryBlocksMerger.mergeTryItems(try_items);
         List<DebugItem> debug_info = DebugInfoMerger.mergeDebugItems(debug_items);
 
         return MethodImplementation.raw(regs_size, insns, try_blocks, debug_info);
@@ -1769,12 +1770,11 @@ public final class CodeBuilder {
         var units = Preconditions.getSwitchPayloadUnitCount(op, size);
 
         addPayload(units, () -> {
-            NavigableSet<SwitchElement> elements = new TreeSet<>();
+            var elements = new ArrayIndexedSet<SwitchElement>(size);
             for (int i = 0; i < size; i++) {
-                elements.add(SwitchElement.of(table.keyAt(i),
+                elements.append(SwitchElement.of(table.keyAt(i),
                         branchOffset(anchor, table.valueAt(i), true)));
             }
-            elements = Collections.unmodifiableNavigableSet(elements);
             return SwitchPayload.raw(op, elements);
         });
         return this;
@@ -1802,58 +1802,6 @@ public final class CodeBuilder {
     public CodeBuilder raw(Instruction instruction) {
         add(instruction);
         return this;
-    }
-
-    public CodeBuilder raw(Opcode opcode, short instruction) {
-        return raw(InstructionRaw0x.of(opcode, instruction));
-    }
-
-    public CodeBuilder raw(short instruction) {
-        return raw(RAW, instruction);
-    }
-
-    public CodeBuilder raw_aligned(short instruction) {
-        return raw(RAW_ALIGNED, instruction);
-    }
-
-    public CodeBuilder wrapper_raw(short instruction) {
-        return raw(WRAPPER_RAW, instruction);
-    }
-
-    public CodeBuilder wrapper_raw_aligned(short instruction) {
-        return raw(WRAPPER_RAW_ALIGNED, instruction);
-    }
-
-    public CodeBuilder raw_ref(Opcode opcode, ReferenceType type, Object reference) {
-        return raw(InstructionRaw0c.of(opcode, type, reference));
-    }
-
-    /**
-     * @param reference u16 ref
-     */
-    public CodeBuilder raw_ref(ReferenceType type, Object reference) {
-        return raw_ref(RAW_REF, type, reference);
-    }
-
-    /**
-     * @param reference u32 ref
-     */
-    public CodeBuilder raw_ref_jumbo(ReferenceType type, Object reference) {
-        return raw_ref(RAW_REF_JUMBO, type, reference);
-    }
-
-    /**
-     * @param reference u16 ref
-     */
-    public CodeBuilder wrapper_raw_ref(ReferenceType type, Object reference) {
-        return raw_ref(WRAPPER_RAW_REF, type, reference);
-    }
-
-    /**
-     * @param reference u32 ref
-     */
-    public CodeBuilder wrapper_raw_ref_jumbo(ReferenceType type, Object reference) {
-        return raw_ref(WRAPPER_RAW_REF_JUMBO, type, reference);
     }
 
     public CodeBuilder odd_spacer() {
@@ -3972,5 +3920,150 @@ public final class CodeBuilder {
      */
     public CodeBuilder const_method_type(int dst_reg, ProtoId value) {
         return f21c(CONST_METHOD_TYPE, dst_reg, value);
+    }
+
+    public final RawExtension RAW = new RawExtension();
+
+    public final class RawExtension {
+        private RawExtension() { /* singleton */ }
+
+        public CodeBuilder f_raw(Opcode op, short instruction) {
+            add(InstructionRaw0x.of(op, instruction));
+            return CodeBuilder.this;
+        }
+
+        public CodeBuilder f_raw_ref(Opcode op, ReferenceType type, Object reference) {
+            add(InstructionRaw0c.of(op, type, reference));
+            return CodeBuilder.this;
+        }
+
+        public CodeBuilder f_raw_tt(Opcode op, Object dst, Object src) {
+            add(op.format(), position -> InstructionRaw0tt.of(
+                    op, branchOffset(position, dst, true),
+                    branchOffset(position, src, true)));
+            return CodeBuilder.this;
+        }
+
+        public CodeBuilder raw(short instruction) {
+            return f_raw(Opcode.RAW, instruction);
+        }
+
+        public CodeBuilder raw_aligned(short instruction) {
+            return f_raw(RAW_ALIGNED, instruction);
+        }
+
+        public CodeBuilder wrapper_raw(short instruction) {
+            return f_raw(WRAPPER_RAW, instruction);
+        }
+
+        public CodeBuilder wrapper_raw_aligned(short instruction) {
+            return f_raw(WRAPPER_RAW_ALIGNED, instruction);
+        }
+
+        /**
+         * @param reference u16 ref
+         */
+        public CodeBuilder raw_ref(ReferenceType type, Object reference) {
+            return f_raw_ref(RAW_REF, type, reference);
+        }
+
+        /**
+         * @param reference u32 ref
+         */
+        public CodeBuilder raw_ref_jumbo(ReferenceType type, Object reference) {
+            return f_raw_ref(RAW_REF_JUMBO, type, reference);
+        }
+
+        /**
+         * @param reference u16 ref
+         */
+        public CodeBuilder wrapper_raw_ref(ReferenceType type, Object reference) {
+            return f_raw_ref(WRAPPER_RAW_REF, type, reference);
+        }
+
+        /**
+         * @param reference u32 ref
+         */
+        public CodeBuilder wrapper_raw_ref_jumbo(ReferenceType type, Object reference) {
+            return f_raw_ref(WRAPPER_RAW_REF_JUMBO, type, reference);
+        }
+
+        public CodeBuilder raw_branch_16(Object dst, Object src) {
+            return f_raw_tt(RAW_BRANCH_16, dst, src);
+        }
+
+        public CodeBuilder raw_branch_32(Object dst, Object src) {
+            return f_raw_tt(RAW_BRANCH_32, dst, src);
+        }
+
+        public CodeBuilder wrapper_raw_branch_16(Object dst, Object src) {
+            return f_raw_tt(WRAPPER_RAW_BRANCH_16, dst, src);
+        }
+
+        public CodeBuilder wrapper_raw_branch_32(Object dst, Object src) {
+            return f_raw_tt(WRAPPER_RAW_BRANCH_32, dst, src);
+        }
+    }
+
+    public final LegacyExtension LEGACY = new LegacyExtension();
+
+    public final class LegacyExtension {
+        private LegacyExtension() { /* singleton */ }
+
+        private CodeBuilder switch_internal(int reg_to_test, IntMap<?> table) {
+            if (table.isEmpty()) {
+                return nop();
+            }
+            if (table.size() == 1 && table.firstKey() == 0) {
+                return if_testz(Test.EQ, reg_to_test, table.firstValue());
+            }
+
+            boolean packed = table.lastKey() - table.firstKey() == table.size() - 1;
+
+            var current = current_label();
+            var payload = new_label();
+
+            var op1 = packed ? M_PACKED_SWITCH : M_SPARSE_SWITCH;
+            var op2 = packed ? M_PACKED_SWITCH_PAYLOAD : M_SPARSE_SWITCH_PAYLOAD;
+
+            append_position(payloads);
+
+            odd_spacer();
+            label(payload);
+            switch_payload(op2, current, table);
+
+            append_position(current);
+
+            return f21t(op1, reg_to_test, payload);
+        }
+
+        /**
+         * @param reg_to_test u8
+         */
+        public CodeBuilder switch_(int reg_to_test, IntMap<?> table) {
+            check_reg(reg_to_test);
+            if (table.isEmpty()) {
+                return nop();
+            }
+            table = table.duplicate();
+            int size = table.size();
+            for (int i = 0; i < size; i++) {
+                Objects.requireNonNull(table.valueAt(i));
+            }
+            return switch_internal(reg_to_test, table);
+        }
+
+        /**
+         * @param reg_to_test u8
+         */
+        public CodeBuilder switch_(int reg_to_test, Map<Integer, ?> table) {
+            check_reg(reg_to_test);
+            if (table.isEmpty()) {
+                return nop();
+            }
+            var map = new IntMap<>(table.size());
+            table.forEach((key, value) -> map.put(key, Objects.requireNonNull(value)));
+            return switch_internal(reg_to_test, map);
+        }
     }
 }

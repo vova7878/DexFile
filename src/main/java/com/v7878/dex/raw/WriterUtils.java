@@ -34,6 +34,98 @@ public final class WriterUtils {
     }
 
     /**
+     * Anchor loads of the single-dex capacity surface, measured on a
+     * combined corpus of seven Android applications (315,794 classes,
+     * written with default options at DEX038). At ANCHOR_LOADS[i], the
+     * largest class set that still balances into one dex holds Nbind[i]
+     * classes and takes WALL[i] bytes; ANCHOR_SLOPE[i] = WALL[i] /
+     * Nbind[i] is the boundary chord slope in bytes per class, and
+     * ANCHOR_S_CAP[i] = 1.4 * WALL[i] carries the headroom real balanced
+     * dexes need: they mix class sizes, which fills the method pool
+     * with the small classes' methods while the large ones carry the
+     * bytes, so a mixed dex at its wall is up to 1.4x larger than a
+     * uniform-size cohort at the same load. The top row is the
+     * giant-class regime and gets no headroom: its cap is measured
+     * directly.
+     */
+    private static final float[] ANCHOR_LOADS = {
+            0f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 0.95f, 0.975f, 1f};
+
+    private static final long[] ANCHOR_S_CAP = {
+            10725691L, 10128586L, 10713405L, 10596578L, 11649366L,
+            12319429L, 11997507L, 11775624L, 14215304L};
+
+    private static final double[] ANCHOR_SLOPE = {
+            150.75, 176.44, 309.41, 601.19, 1165.24,
+            2318.73, 3626.60, 5479.58, 46455.24};
+
+    /**
+     * The measured size of an empty dex and the floor of the estimate;
+     * ByteArrayIO starts at 4 KiB when created without a capacity.
+     */
+    private static final long EMPTY_DEX_SIZE = 144L;
+
+    private static final int MIN_CAPACITY = 4096;
+
+    /**
+     * The debug-off surface multiplier: without debug info every wall and
+     * chord of the capacity surface shrinks by this factor (measured
+     * 0.928..0.996 across the anchor loads, 0.985 in the body median).
+     */
+    private static final double DEBUG_OFF_FACTOR = 0.985;
+
+    private static final int MAX_CAPACITY = Integer.MAX_VALUE - 8;
+
+    /**
+     * Initial output buffer capacity for writing a dex: a statistical
+     * prior built from the class count and the class size hint of the
+     * options. The estimate never affects the written bytes; a wrong
+     * value only costs growth of the output buffer. Both factors of the
+     * surface are interpolated linearly between the anchor loads, except
+     * the top bracket above 0.975: it is the giant-class regime, where the
+     * measured slope jumps 8.5x, so the last anchor row is used verbatim
+     * and over-allocates that bracket, the safe direction. Writing without
+     * debug info scales the whole surface by DEBUG_OFF_FACTOR.
+     */
+    public static int estimateOutputSize(WriteOptions options, int class_count) {
+        float load = options.getClassSizeHint();
+        final double slope;
+        final long cap;
+        if (load > 0.975f) {
+            slope = ANCHOR_SLOPE[ANCHOR_LOADS.length - 1];
+            cap = ANCHOR_S_CAP[ANCHOR_LOADS.length - 1];
+        } else {
+            int i = 1;
+            while (ANCHOR_LOADS[i] < load) {
+                i++;
+            }
+            float t = (load - ANCHOR_LOADS[i - 1])
+                    / (ANCHOR_LOADS[i] - ANCHOR_LOADS[i - 1]);
+            slope = ANCHOR_SLOPE[i - 1]
+                    + t * (ANCHOR_SLOPE[i] - ANCHOR_SLOPE[i - 1]);
+            cap = Math.round(ANCHOR_S_CAP[i - 1]
+                    + t * (ANCHOR_S_CAP[i] - ANCHOR_S_CAP[i - 1]));
+        }
+        double chord = slope;
+        long wall = cap;
+        if (!options.hasDebugInfo()) {
+            // without debug info the binding pools stay the same (methods
+            // bind in the body, fields at the top) and only the debug
+            // streams disappear: the measured wall ratio is 0.928..0.996
+            // with a 3.3% spread over the body loads, so one multiplier
+            // covers the whole surface, over-allocating the giant regime
+            chord *= DEBUG_OFF_FACTOR;
+            wall = Math.round(wall * DEBUG_OFF_FACTOR);
+        }
+        long estimate = EMPTY_DEX_SIZE + (long) (chord * class_count);
+        estimate = Math.min(estimate, wall);
+        if (estimate < MIN_CAPACITY) {
+            estimate = MIN_CAPACITY;
+        }
+        return (int) Math.min(estimate, MAX_CAPACITY);
+    }
+
+    /**
      * The code-unit size of an instruction list, negated with {@code ~}
      * when the list contains payload instructions.
      */
