@@ -121,7 +121,7 @@ public final class MethodImplementation {
         int h = 1;
         h = 31 * h + Integer.hashCode(getRegisterCount());
         h = 31 * h + Objects.hashCode(getInstructions());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getTryBlocks()));
+        h = 31 * h + Objects.hashCode(getTryBlocks());
         h = 31 * h + Objects.hashCode(getDebugItems());
         return h;
     }

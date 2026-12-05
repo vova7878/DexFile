@@ -197,7 +197,7 @@ public final class Annotation implements CommonAnnotation, Comparable<Annotation
         int h = 1;
         h = 31 * h + Objects.hashCode(getVisibility());
         h = 31 * h + Objects.hashCode(getType());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getElements()));
+        h = 31 * h + Objects.hashCode(getElements());
         return h;
     }
 

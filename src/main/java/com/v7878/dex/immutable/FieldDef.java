@@ -113,7 +113,7 @@ public final class FieldDef extends MemberDef implements Comparable<FieldDef> {
         h = 31 * h + Integer.hashCode(getHiddenApiFlags());
         h = 31 * h + Objects.hashCode(getType());
         h = 31 * h + Objects.hashCode(getInitialValue());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getAnnotations()));
+        h = 31 * h + Objects.hashCode(getAnnotations());
         return h;
     }
 

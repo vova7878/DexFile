@@ -86,7 +86,7 @@ public final class Parameter implements Annotatable {
         int h = 1;
         h = 31 * h + Objects.hashCode(getName());
         h = 31 * h + Objects.hashCode(getType());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getAnnotations()));
+        h = 31 * h + Objects.hashCode(getAnnotations());
         return h;
     }
 

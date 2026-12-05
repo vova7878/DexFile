@@ -316,9 +316,9 @@ public final class ClassDef implements Annotatable, ClassHeader {
         h = 31 * h + Objects.hashCode(getSuperclass());
         h = 31 * h + Objects.hashCode(getInterfaces());
         h = 31 * h + Objects.hashCode(getSourceFile());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getFields()));
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getMethods()));
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getAnnotations()));
+        h = 31 * h + Objects.hashCode(getFields());
+        h = 31 * h + Objects.hashCode(getMethods());
+        h = 31 * h + Objects.hashCode(getAnnotations());
         return h;
     }
 

@@ -80,7 +80,7 @@ public final class EncodedAnnotation extends EncodedValue implements CommonAnnot
     private int computeHashCode() {
         int h = 1;
         h = 31 * h + Objects.hashCode(getType());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getElements()));
+        h = 31 * h + Objects.hashCode(getElements());
         return h;
     }
 

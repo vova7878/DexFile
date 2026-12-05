@@ -250,7 +250,7 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
         h = 31 * h + Objects.hashCode(getReturnType());
         h = 31 * h + Objects.hashCode(getParameters());
         h = 31 * h + Objects.hashCode(getImplementation());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getAnnotations()));
+        h = 31 * h + Objects.hashCode(getAnnotations());
         return h;
     }
 

@@ -64,7 +64,7 @@ public final class SwitchPayload extends Instruction implements SwitchPayloadIns
     public int hashCode() {
         int h = 1;
         h = 31 * h + Objects.hashCode(getOpcode());
-        h = 31 * h + Integer.hashCode(Objects.hashCode(getSwitchElements()));
+        h = 31 * h + Objects.hashCode(getSwitchElements());
         return h;
     }
 
