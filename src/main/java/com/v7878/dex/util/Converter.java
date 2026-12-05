@@ -1,5 +1,7 @@
 package com.v7878.dex.util;
 
+import com.v7878.collections.IndexedSet;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -91,15 +93,15 @@ public class Converter {
         };
     }
 
-    public static <R, P> List<R> mutableTransform(Iterable<P> data, Function<P, R> transformer) {
-        var out = new ArrayList<R>();
+    public static <R, P> List<R> mutableTransform(Collection<P> data, Function<P, R> transformer) {
+        var out = new ArrayList<R>(data.size());
         for (var tmp : data) {
             out.add(transformer.apply(tmp));
         }
         return out;
     }
 
-    public static <R, P> List<R> transform(Iterable<P> data, Function<P, R> transformer) {
+    public static <R, P> List<R> transform(Collection<P> data, Function<P, R> transformer) {
         return Collections.unmodifiableList(mutableTransform(data, transformer));
     }
 
@@ -115,11 +117,11 @@ public class Converter {
         return Collections.unmodifiableList(mutableTransform(array, transformer));
     }
 
-    public static <R, P> R[] transform(Iterable<P> data, Function<P, R> transformer, IntFunction<R[]> arr) {
-        var list = mutableList(data);
-        R[] out = arr.apply(list.size());
+    public static <R, P extends Comparable<? super P>> R[] transform(
+            IndexedSet<P> data, Function<P, R> transformer, IntFunction<R[]> arr) {
+        R[] out = arr.apply(data.size());
         int i = 0;
-        for (var value : list) {
+        for (var value : data) {
             out[i] = transformer.apply(value);
             i++;
         }
