@@ -1,7 +1,6 @@
 package com.v7878.collections;
 
 import com.v7878.dex.util.EmptyArrays;
-import com.v7878.dex.util.HashUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,7 +26,6 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     private int offset;
     private int size;
     private boolean ro;
-    private transient int hash = HashUtils.NO_HASH;
 
     public ArrayIndexedSet() {
         this(0);
@@ -101,6 +99,11 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         return this;
     }
 
+    @Override
+    boolean isFrozen() {
+        return ro;
+    }
+
     private void checkWritable() {
         if (ro) {
             throw new UnsupportedOperationException();
@@ -125,7 +128,8 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     }
 
     @SuppressWarnings("unchecked")
-    private E elementAt(int index) {
+    @Override
+    E elementAt(int index) {
         return (E) array[offset + index];
     }
 
@@ -775,43 +779,6 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         return out;
     }
 
-    @Override
-    public int hashCode() {
-        int h = hash;
-        if (h == HashUtils.NO_HASH) {
-            h = HashUtils.replaceZero(computeHashCode());
-        }
-        if (ro) hash = h;
-        return h;
-    }
-
-    private int computeHashCode() {
-        int h = 1;
-        for (int i = 0; i < size; i++) {
-            h = 31 * h + Objects.hashCode(elementAt(i));
-        }
-        return h;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (!(o instanceof ArrayIndexedSet<?> other)) {
-            return false;
-        }
-        if (size != other.size) {
-            return false;
-        }
-        for (int i = 0; i < size; i++) {
-            if (!Objects.equals(elementAt(i), other.elementAt(i))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /**
      * The backing set presented in reverse: every operation delegates
      * with the bounds, the indices and the navigation directions
@@ -851,8 +818,18 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         }
 
         @Override
+        boolean isFrozen() {
+            return set.isFrozen();
+        }
+
+        @Override
         public IndexedSet<E> duplicate() {
             return set.duplicate().descendingSet();
+        }
+
+        @Override
+        E elementAt(int index) {
+            return set.elementAt(rev(index));
         }
 
         @Override
@@ -864,6 +841,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         public int indexOf(E element) {
             return revMiss(set.indexOf(element));
         }
+
 
         @Override
         public boolean contains(E element) {

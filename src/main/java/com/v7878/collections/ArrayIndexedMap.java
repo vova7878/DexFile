@@ -1,7 +1,6 @@
 package com.v7878.collections;
 
 import com.v7878.dex.util.EmptyArrays;
-import com.v7878.dex.util.HashUtils;
 
 import java.util.AbstractList;
 import java.util.Arrays;
@@ -35,7 +34,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
     private final int offset;
     private int size;
     private boolean ro;
-    private transient int hash = HashUtils.NO_HASH;
 
     public ArrayIndexedMap() {
         this(0);
@@ -107,6 +105,11 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         return this;
     }
 
+    @Override
+    boolean isFrozen() {
+        return ro;
+    }
+
     private void checkWritable() {
         if (ro) {
             throw new UnsupportedOperationException();
@@ -133,12 +136,14 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
     }
 
     @SuppressWarnings("unchecked")
-    private K keyElementAt(int index) {
+    @Override
+    K keyElementAt(int index) {
         return (K) keys[offset + index];
     }
 
     @SuppressWarnings("unchecked")
-    private V valueElementAt(int index) {
+    @Override
+    V valueElementAt(int index) {
         return (V) values[offset + index];
     }
 
@@ -1024,52 +1029,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         return new ValuesView<>(this);
     }
 
-    @Override
-    boolean isFrozen() {
-        return ro;
-    }
-
-    @Override
-    public int hashCode() {
-        int h = hash;
-        if (h == HashUtils.NO_HASH) {
-            h = HashUtils.replaceZero(computeHashCode());
-        }
-        if (ro) hash = h;
-        return h;
-    }
-
-    private int computeHashCode() {
-        int h = 1;
-        for (int i = 0; i < size; i++) {
-            var key = keys[offset + i];
-            var value = values[offset + i];
-            h = 31 * h + Objects.hashCode(key);
-            h = 31 * h + Objects.hashCode(value);
-        }
-        return h;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (!(o instanceof ArrayIndexedMap<?, ?> other)) {
-            return false;
-        }
-        if (size != other.size) {
-            return false;
-        }
-        for (int i = 0; i < size; i++) {
-            if (!Objects.equals(keyElementAt(i), other.keyElementAt(i))
-                    || !Objects.equals(valueElementAt(i), other.valueElementAt(i))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /**
      * The backing map presented in reverse: every operation delegates
      * with the bounds, the indices and the navigation directions
@@ -1104,6 +1063,11 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         }
 
         @Override
+        boolean isFrozen() {
+            return map.isFrozen();
+        }
+
+        @Override
         public IndexedMap<K, V> duplicate() {
             return map.duplicate().descendingMap();
         }
@@ -1131,6 +1095,16 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         @Override
         public V get(K key) {
             return map.get(key);
+        }
+
+        @Override
+        K keyElementAt(int index) {
+            return map.keyElementAt(rev(index));
+        }
+
+        @Override
+        V valueElementAt(int index) {
+            return map.valueElementAt(rev(index));
         }
 
         @Override
@@ -1497,11 +1471,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         public List<V> values() {
             return new ValuesView<>(this);
         }
-
-        @Override
-        boolean isFrozen() {
-            return map.isFrozen();
-        }
     }
 
     /**
@@ -1514,7 +1483,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
             permits KeySetView, EntrySetView {
         final AbstractIndexedMap<K, V> map;
         final boolean ascending;
-        private int hash = HashUtils.NO_HASH;
 
         MapSetView(AbstractIndexedMap<K, V> map, boolean ascending) {
             this.map = map;
@@ -1552,6 +1520,11 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         @Override
         public IndexedSet<T> freeze() {
             return this;
+        }
+
+        @Override
+        boolean isFrozen() {
+            return map.isFrozen();
         }
 
         @Override
@@ -1735,47 +1708,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
             }
             return Spliterators.spliterator(iterator(), size(), flags);
         }
-
-        @Override
-        public int hashCode() {
-            if (!map.isFrozen()) {
-                return HashUtils.replaceZero(computeHashCode());
-            }
-            if (hash == HashUtils.NO_HASH) {
-                hash = HashUtils.replaceZero(computeHashCode());
-            }
-            return hash;
-        }
-
-        private int computeHashCode() {
-            int h = 1;
-            int n = size();
-            for (int i = 0; i < n; i++) {
-                h = 31 * h + Objects.hashCode(get(i));
-            }
-            return h;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) {
-                return true;
-            }
-            if (o == null || getClass() != o.getClass()) {
-                return false;
-            }
-            var other = (MapSetView<?, ?, ?>) o;
-            int n = size();
-            if (other.size() != n) {
-                return false;
-            }
-            for (int i = 0; i < n; i++) {
-                if (!Objects.equals(get(i), other.get(i))) {
-                    return false;
-                }
-            }
-            return true;
-        }
     }
 
     static final class KeySetView<K extends Comparable<? super K>, V>
@@ -1783,6 +1715,11 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         KeySetView(AbstractIndexedMap<K, V> map, boolean ascending) {
             super(map, ascending);
+        }
+
+        @Override
+        K elementAt(int index) {
+            return map.keyElementAt(index);
         }
 
         @Override
@@ -1934,6 +1871,11 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         EntrySetView(AbstractIndexedMap<K, V> map, boolean ascending) {
             super(map, ascending);
+        }
+
+        @Override
+        Entry<K, V> elementAt(int index) {
+            return map.entryAt(index);
         }
 
         @Override
