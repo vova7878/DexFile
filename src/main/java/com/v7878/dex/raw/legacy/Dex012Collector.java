@@ -48,22 +48,19 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Pool collection for the {@code dex\n012} and {@code dex\n013}
- * writers. The two phases run around the constants-first string index
- * split: the first walk pools every string, type, member id and
- * constant-object mark the file needs, the string index is then final,
- * and the second walk builds the member containers of the 012/013
- * model so that instruction fixups already see the final string
- * indexes.
- *
+ * Pool collection for the {@code dex012} and {@code dex013} writers.
+ * The two phases run around the constants-first string index split: the
+ * first walk pools every string, type id, member id and constant-object
+ * mark the file needs, the string index is then final, and the second
+ * walk builds the member containers of the 012/013 model so that
+ * instruction fixups already see the final string indexes.
  * <p>
  * The id model differs from the modern one: a member id carries the
  * descriptor strings of the field type or method prototype in place of
  * type and proto indexes, so field types and prototype components enter
  * the string pool only; a debug local carries its type as a descriptor
  * string; and the class source file is pooled for the code items of the
- * class's methods. Annotations are collected in full, because the two
- * formats write them. A call site, method handle or proto reference
+ * class's methods. A call site, method handle or proto reference
  * anywhere in the model fails the collection at the point it is met:
  * no milestone format carries any of the three.
  */
@@ -460,10 +457,7 @@ public class Dex012Collector {
                     + " sites cannot be written to " + version);
             case METHOD_HANDLE -> throw new IllegalStateException("A model with"
                     + " method handles cannot be written to " + version);
-            // No legacy instruction format carries the remaining reference
-            // kinds: the opcode itself fails at write time
-            case CLASS_DEF, RAW_INDEX -> {
-            }
+            case CLASS_DEF, RAW_INDEX -> {  /* nop */ }
         }
     }
 

@@ -29,6 +29,7 @@ public final class Opcodes {
     }
 
     public static Opcodes of(DexVersion dex, DexOptions<?> options) {
+        options.validate();
         return new Opcodes(dex, options);
     }
 

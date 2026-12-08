@@ -47,20 +47,19 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Pool collection for the {@code dex\n007} and {@code dex\n009} writers.
+ * Pool collection for the {@code dex007} and {@code dex009} writers.
  * The two phases run around the constants-first string index split: the
- * first walk pools every string, class id, member id and type list the
- * file needs (marking the constant-object strings), the string index is
- * then final, and the second walk builds the member containers of the
- * 007/009 model so that instruction fixups already see the final
+ * first walk pools every string, type id, member id and constant-object
+ * mark the file needs, the string index is then final, and the second
+ * walk builds the member containers of the 007/009 model so that
+ * instruction fixups already see the final string indexes.
  * string indexes.
- *
  * <p>
  * Annotations are not pooled: the two formats have no annotation
- * structures, so they drop silently, exactly as the era emitters did.
- * The only annotation content consulted is the canonical
- * {@code dalvik.annotation.Throws} of a method, which a {@code dex\n009}
- * target extracts into the throws list of its method items.
+ * structures, so they drop silently. The only annotation content
+ * consulted is the canonical {@code dalvik.annotation.Throws} of
+ * a method, which a {@code dex009} target extracts into
+ * the throws list of its method items.
  */
 public class Dex007Collector {
     private static final Integer NO_OFFSET_I = NO_OFFSET;

@@ -34,11 +34,14 @@ import java.util.stream.StreamSupport;
  * Searches take an external unary comparator: it receives a container
  * element and returns the sign of that element compared to the sought
  * target the closure captures. Negative means the element sorts before
- * the target, {@code 0} a match, positive after it.
+ * the target, {@code 0} a match, positive after it. The comparator
+ * must agree with the elements' natural order: when it orders them
+ * differently, or its order is coarser - it returns {@code 0} for
+ * elements that {@code compareTo} distinguishes - the result is
+ * undefined.
  */
 public sealed interface IndexedSet<E extends Comparable<? super E>>
-        extends Iterable<E>
-        permits ArrayIndexedSet, ArrayIndexedSet.ReversedSetView {
+        extends Iterable<E> permits AbstractIndexedSet {
 
     /**
      * The shared frozen empty set.

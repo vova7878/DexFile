@@ -1,6 +1,7 @@
 package com.v7878.collections;
 
 import java.util.Iterator;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -28,21 +29,41 @@ import java.util.function.ToIntFunction;
  * <p>
  * Every subMap/headMap/tailMap range is an unmodifiable view sharing
  * this map's content when it is frozen, and a detached frozen copy
- * when it is mutable.
+ * when it is mutable. The keySet, entrySet and values views are
+ * different: live and read-only, every read follows this map's
+ * current state, so a change to a mutable map appears in them at
+ * once, and every view mutator throws
+ * {@link UnsupportedOperationException}.
+ * <p>
+ * The view iterators read by index from the current state: growth
+ * beyond the cursor extends the walk and shrinkage ends it early,
+ * while a change below the cursor shifts the upcoming elements; the
+ * descending iterator starts at the element that was largest at its
+ * creation.
  * <p>
  * Searches take an external unary comparator over the keys: it
  * receives a container key and returns the sign of that key compared
  * to the sought target the closure captures. Negative means the key
- * sorts before the target, {@code 0} a match, positive after it.
+ * sorts before the target, {@code 0} a match, positive after it. The
+ * comparator must agree with the keys' natural order: when it orders
+ * them differently, or its order is coarser - it returns {@code 0}
+ * for keys that {@code compareTo} distinguishes - the result is
+ * undefined.
  */
 public sealed interface IndexedMap<K extends Comparable<? super K>, V>
         extends Iterable<IndexedMap.Entry<K, V>>
-        permits ArrayIndexedMap, ArrayIndexedMap.DescendingMapView {
+        permits AbstractIndexedMap {
 
     /**
-     * An immutable key-value pair.
+     * An immutable key-value pair ordered by key: {@code compareTo}
+     * compares the keys and ignores the values.
      */
-    record Entry<K, V>(K key, V value) {
+    record Entry<K extends Comparable<? super K>, V>(K key, V value)
+            implements Comparable<Entry<K, V>> {
+        @Override
+        public int compareTo(Entry<K, V> other) {
+            return key.compareTo(other.key);
+        }
     }
 
     /**
@@ -70,7 +91,9 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     /**
      * Whether no pair is kept.
      */
-    boolean isEmpty();
+    default boolean isEmpty() {
+        return size() == 0;
+    }
 
     /**
      * The index of the pair whose key compares equal to {@code key},
@@ -539,4 +562,19 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
      * the navigation bounds run from the largest key down.
      */
     IndexedMap<K, V> descendingMap();
+
+    /**
+     * The keys in key order.
+     */
+    IndexedSet<K> keySet();
+
+    /**
+     * The pairs in key order.
+     */
+    IndexedSet<Entry<K, V>> entrySet();
+
+    /**
+     * The values in key order.
+     */
+    List<V> values();
 }

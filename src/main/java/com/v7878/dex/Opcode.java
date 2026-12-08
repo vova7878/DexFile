@@ -386,7 +386,7 @@ public enum Opcode {
     M_NEW_ARRAY_LONG(legacy(0x28, 0x28), "m-new-array-long", Format12x, regs(true, true), LEGACY | CAN_THROW),
     M_NEW_ARRAY_FLOAT(legacy(0x29, 0x29), "m-new-array-float", Format12x, regs(true, true), LEGACY | CAN_THROW),
     M_NEW_ARRAY_DOUBLE(legacy(0x2a, 0x2a), "m-new-array-double", Format12x, regs(true, true), LEGACY | CAN_THROW),
-    M_FILLED_NEW_ARRAY(legacy(0x2b, 0x2b), "m-filled-new-array", Format34c, regs(true, true), TYPE, LEGACY | CAN_THROW | SETS_RESULT),
+    M_FILLED_NEW_ARRAY(legacy(0x2b, 0x2b), "m-filled-new-array", Format34c, regs4(), TYPE, LEGACY | CAN_THROW | SETS_RESULT),
 
     M_GOTO_24(legacy(52, 53), "m-goto/24", Format20t_24, regs(), LEGACY | TYPE_BRANCH | UNCONDITIONAL | ENDS_FLOW),
     M_PACKED_SWITCH(legacy(0x35, 0x36), "m-packed-switch", Format21t, regs(true), LEGACY | HAS_PAYLOAD | TYPE_SWITCH),

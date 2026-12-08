@@ -1396,15 +1396,6 @@ public final class CodeBuilder {
         if (arg_count >= 1) check_reg(args[0]);
     }
 
-    private boolean is_range(int first_arg, int... args) {
-        for (int i = 1; i < args.length; i++) {
-            if (args[i] != first_arg + i) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     // <ØØ|op> op
     public CodeBuilder f10x(Opcode op) {
         add(InstructionN0x.of(op));
@@ -1640,27 +1631,6 @@ public final class CodeBuilder {
         return this;
     }
 
-    public CodeBuilder f35c_or_3rc(Opcode regular, Opcode range, Object constant, int... args) {
-        int arg_count = args.length;
-        format_v5_checks(arg_count, args);
-
-        int first_arg = arg_count > 0 ? args[0] : 0;
-        boolean is_range = is_range(first_arg, args);
-
-        if (is_range) {
-            add(InstructionNrc.of(range, arg_count, first_arg, constant));
-        } else {
-            add(InstructionNv5c.of(regular, arg_count,
-                    first_arg,
-                    arg_count > 1 ? args[1] : 0,
-                    arg_count > 2 ? args[2] : 0,
-                    arg_count > 3 ? args[3] : 0,
-                    arg_count > 4 ? args[4] : 0,
-                    constant));
-        }
-        return this;
-    }
-
     // <AA|op BBBB CCCC> op {vCCCC .. vNNNN}, @BBBB (where NNNN = CCCC+AA-1)
     public CodeBuilder f3rc(Opcode op, Object constant, int arg_count, int first_arg_reg) {
         check_reg_range(first_arg_reg, arg_count);
@@ -1694,27 +1664,6 @@ public final class CodeBuilder {
                 arg_count > 3 ? args[3] : 0,
                 arg_count > 4 ? args[4] : 0,
                 constant1, constant2));
-        return this;
-    }
-
-    public CodeBuilder f45cc_or_4rcc(Opcode regular, Opcode range, Object constant1, Object constant2, int... args) {
-        int arg_count = args.length;
-        format_v5_checks(arg_count, args);
-
-        int first_arg = arg_count > 0 ? args[0] : 0;
-        boolean is_range = is_range(first_arg, args);
-
-        if (is_range) {
-            add(InstructionNrcc.of(range, arg_count, first_arg, constant1, constant2));
-        } else {
-            add(InstructionNv5cc.of(regular, arg_count,
-                    first_arg,
-                    arg_count > 1 ? args[1] : 0,
-                    arg_count > 2 ? args[2] : 0,
-                    arg_count > 3 ? args[3] : 0,
-                    arg_count > 4 ? args[4] : 0,
-                    constant1, constant2));
-        }
         return this;
     }
 
@@ -2329,7 +2278,7 @@ public final class CodeBuilder {
      * @param args u4[0 .. 5]
      */
     public CodeBuilder filled_new_array(TypeId type, int... args) {
-        return f35c_or_3rc(FILLED_NEW_ARRAY, FILLED_NEW_ARRAY_RANGE, type, args);
+        return f35c(FILLED_NEW_ARRAY, type, args);
     }
 
     /**
@@ -3222,7 +3171,7 @@ public final class CodeBuilder {
      * @param args   u4[0 .. 5]
      */
     public CodeBuilder invoke(InvokeKind kind, MethodId method, int... args) {
-        return f35c_or_3rc(kind.regular, kind.range, method, args);
+        return f35c(kind.regular, method, args);
     }
 
     /**
@@ -3853,7 +3802,7 @@ public final class CodeBuilder {
      * @param args   u4[0 .. 5]
      */
     public CodeBuilder invoke_polymorphic(MethodId method, ProtoId proto, int... args) {
-        return f45cc_or_4rcc(INVOKE_POLYMORPHIC, INVOKE_POLYMORPHIC_RANGE, method, proto, args);
+        return f45cc(INVOKE_POLYMORPHIC, method, proto, args);
     }
 
     /**
@@ -3884,7 +3833,7 @@ public final class CodeBuilder {
      * @param args     u4[0 .. 5]
      */
     public CodeBuilder invoke_custom(CallSiteId callsite, int... args) {
-        return f35c_or_3rc(INVOKE_CUSTOM, INVOKE_CUSTOM_RANGE, callsite, args);
+        return f35c(INVOKE_CUSTOM, callsite, args);
     }
 
     /**

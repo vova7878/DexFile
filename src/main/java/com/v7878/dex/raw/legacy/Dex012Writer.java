@@ -94,18 +94,9 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The {@code dex\n012} and {@code dex\n013} emitter. The two versions
+ * The {@code dex012} and {@code dex013} emitter. The two versions
  * differ only in their magic and the debug state machine; everything
- * else - the 124-byte header, the id tables, the 36-byte class defs, the
- * uniform member lists, the 24-byte code items and the annotation chain
- * - is shared. The file is laid out as the main tables padded to an
- * 8-boundary, an 8-aligned {@code word_data} area with the type lists,
- * annotation structures, member lists, exception handler lists and code
- * items, a 4-aligned {@code codes} area with the instruction arrays,
- * byte-aligned {@code string_data} and byte-aligned {@code byte_data}
- * with the debug streams and the annotation items. The data areas are
- * emitted first, every forward offset is patched from what was written,
- * and the main tables, the header and the checksums follow.
+ * else is shared.
  */
 public final class Dex012Writer extends LegacyDexWriter {
 

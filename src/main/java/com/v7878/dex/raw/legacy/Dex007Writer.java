@@ -45,14 +45,12 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * The {@code dex\n007} and {@code dex\n009} emitter. A 007 file is one
+ * The {@code dex007} and {@code dex009} emitter. A 007 file is one
  * flat data area that holds the member lists, type lists, code items,
  * debug tables, instruction arrays and string data in that order; a 009
  * file groups everything but the instruction arrays and the string data
  * into an 8-aligned {@code word_data} area, then a 4-aligned
- * {@code codes} area, then byte-aligned string data. The data area is
- * emitted first, every forward offset is patched from what was written,
- * and the main tables, the header and the checksums follow.
+ * {@code codes} area, then byte-aligned string data.
  */
 public final class Dex007Writer extends LegacyDexWriter {
 

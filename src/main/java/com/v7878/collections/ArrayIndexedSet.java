@@ -22,7 +22,7 @@ import java.util.function.ToIntFunction;
  * {@link #subSet(int, int)} share its content with no copying.
  */
 public final class ArrayIndexedSet<E extends Comparable<? super E>>
-        implements IndexedSet<E> {
+        extends AbstractIndexedSet<E> {
     private Object[] array;
     private int offset;
     private int size;
@@ -162,12 +162,6 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     private int search(Object key) {
         int i = ArraySupport.binarySearch(array, offset, offset + size, key);
         return i >= 0 ? i - offset : i + offset;
-    }
-
-    @Override
-    public boolean contains(E element) {
-        Objects.requireNonNull(element);
-        return indexOf(element) >= 0;
     }
 
     @Override
@@ -818,29 +812,13 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         return true;
     }
 
-    @Override
-    public String toString() {
-        if (size == 0) {
-            return "[]";
-        }
-        var buffer = new StringBuilder(size * 8);
-        buffer.append('[');
-        for (int i = 0; i < size; i++) {
-            if (i > 0) {
-                buffer.append(", ");
-            }
-            buffer.append(elementAt(i));
-        }
-        return buffer.append(']').toString();
-    }
-
     /**
      * The backing set presented in reverse: every operation delegates
      * with the bounds, the indices and the navigation directions
      * swapped.
      */
     static final class ReversedSetView<E extends Comparable<? super E>>
-            implements IndexedSet<E> {
+            extends AbstractIndexedSet<E> {
         private final ArrayIndexedSet<E> set;
 
         ReversedSetView(ArrayIndexedSet<E> set) {

@@ -3,14 +3,23 @@ package com.v7878.collections;
 import com.v7878.dex.util.EmptyArrays;
 import com.v7878.dex.util.HashUtils;
 
+import java.util.AbstractList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.Iterator;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.Spliterator;
+import java.util.Spliterators;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
+import java.util.function.UnaryOperator;
 
 /**
  * The {@link IndexedMap} implementation.
@@ -20,7 +29,7 @@ import java.util.function.ToIntFunction;
  * {@link #subMap(int, int)} share its content with no copying.
  */
 public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
-        implements IndexedMap<K, V> {
+        extends AbstractIndexedMap<K, V> {
     private Object[] keys;
     private Object[] values;
     private final int offset;
@@ -142,11 +151,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
     @Override
     public int size() {
         return size;
-    }
-
-    @Override
-    public boolean isEmpty() {
-        return size == 0;
     }
 
     @Override
@@ -1006,6 +1010,26 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
     }
 
     @Override
+    public IndexedSet<K> keySet() {
+        return new KeySetView<>(this, true);
+    }
+
+    @Override
+    public IndexedSet<Entry<K, V>> entrySet() {
+        return new EntrySetView<>(this, true);
+    }
+
+    @Override
+    public List<V> values() {
+        return new ValuesView<>(this);
+    }
+
+    @Override
+    boolean isFrozen() {
+        return ro;
+    }
+
+    @Override
     public int hashCode() {
         int h = hash;
         if (h == HashUtils.NO_HASH) {
@@ -1046,29 +1070,13 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         return true;
     }
 
-    @Override
-    public String toString() {
-        if (size == 0) {
-            return "{}";
-        }
-        var buffer = new StringBuilder(size * 10);
-        buffer.append('{');
-        for (int i = 0; i < size; i++) {
-            if (i > 0) {
-                buffer.append(", ");
-            }
-            buffer.append(keyElementAt(i)).append('=').append(valueElementAt(i));
-        }
-        return buffer.append('}').toString();
-    }
-
     /**
      * The backing map presented in reverse: every operation delegates
      * with the bounds, the indices and the navigation directions
      * swapped.
      */
     static final class DescendingMapView<K extends Comparable<? super K>, V>
-            implements IndexedMap<K, V> {
+            extends AbstractIndexedMap<K, V> {
         private final ArrayIndexedMap<K, V> map;
 
         DescendingMapView(ArrayIndexedMap<K, V> map) {
@@ -1087,11 +1095,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         @Override
         public int size() {
             return map.size();
-        }
-
-        @Override
-        public boolean isEmpty() {
-            return map.isEmpty();
         }
 
         @Override
@@ -1478,6 +1481,713 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         @Override
         public IndexedMap<K, V> descendingMap() {
             return map;
+        }
+
+        @Override
+        public IndexedSet<K> keySet() {
+            return new KeySetView<>(this, false);
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> entrySet() {
+            return new EntrySetView<>(this, false);
+        }
+
+        @Override
+        public List<V> values() {
+            return new ValuesView<>(this);
+        }
+
+        @Override
+        boolean isFrozen() {
+            return map.isFrozen();
+        }
+    }
+
+    /**
+     * The shared shape of the key and entry views: the parent map,
+     * the presentation's sort direction and the frozen-only hash
+     * cache.
+     */
+    abstract static sealed class MapSetView<T extends Comparable<? super T>,
+            K extends Comparable<? super K>, V> extends AbstractIndexedSet<T>
+            permits KeySetView, EntrySetView {
+        final AbstractIndexedMap<K, V> map;
+        final boolean ascending;
+        private int hash = HashUtils.NO_HASH;
+
+        MapSetView(AbstractIndexedMap<K, V> map, boolean ascending) {
+            this.map = map;
+            this.ascending = ascending;
+        }
+
+        @Override
+        public int size() {
+            return map.size();
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return map.isEmpty();
+        }
+
+        @Override
+        public boolean containsExactly(T element) {
+            int i = indexOf(element);
+            return i >= 0 && Objects.equals(get(i), element);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public boolean containsAll(Iterable<?> elements) {
+            Objects.requireNonNull(elements);
+            for (var element : elements) {
+                if (!contains((T) element)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public IndexedSet<T> freeze() {
+            return this;
+        }
+
+        @Override
+        public IndexedSet<T> duplicate() {
+            if (map.isFrozen()) {
+                return this;
+            }
+            var out = new ArrayIndexedSet<T>(size());
+            for (int i = 0; i < size(); i++) {
+                out.add(get(i));
+            }
+            return out;
+        }
+
+        @Override
+        public boolean add(T element) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean append(T element) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean addAll(Iterable<? extends T> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void replaceAll(Iterable<? extends T> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public T remove(T element) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeExactly(T element) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeAll(Iterable<?> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean retainAll(Iterable<?> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeRange(T fromElement, T toElement) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeRange(T fromElement, boolean fromInclusive,
+                                   T toElement, boolean toInclusive) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeRange(ToIntFunction<? super T> fromComparison,
+                                   ToIntFunction<? super T> toComparison) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeRange(ToIntFunction<? super T> fromComparison,
+                                   boolean fromInclusive,
+                                   ToIntFunction<? super T> toComparison,
+                                   boolean toInclusive) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeIf(Predicate<? super T> filter) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public T removeAt(int index) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeAtRange(int fromIndex, int toIndex) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void clear() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public T pollFirst() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public T pollLast() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Iterator<T> iterator() {
+            return new Iterator<>() {
+                int cursor;
+
+                @Override
+                public boolean hasNext() {
+                    return cursor < size();
+                }
+
+                @Override
+                public T next() {
+                    int i = cursor;
+                    if (i >= size()) {
+                        throw new NoSuchElementException();
+                    }
+                    cursor = i + 1;
+                    return get(i);
+                }
+
+                @Override
+                public void remove() {
+                    throw new UnsupportedOperationException();
+                }
+            };
+        }
+
+        @Override
+        public Iterator<T> descendingIterator() {
+            return new Iterator<>() {
+                int cursor = size(); // the element largest at creation
+
+                @Override
+                public boolean hasNext() {
+                    return cursor > 0 && cursor <= size();
+                }
+
+                @Override
+                public T next() {
+                    int i = cursor - 1;
+                    if (i < 0 || cursor > size()) {
+                        throw new NoSuchElementException();
+                    }
+                    cursor = i;
+                    return get(i);
+                }
+
+                @Override
+                public void remove() {
+                    throw new UnsupportedOperationException();
+                }
+            };
+        }
+
+        @Override
+        public void forEach(Consumer<? super T> action) {
+            Objects.requireNonNull(action);
+            for (int i = 0; i < size(); i++) {
+                action.accept(get(i));
+            }
+        }
+
+        @Override
+        public Spliterator<T> spliterator() {
+            int flags = Spliterator.ORDERED | Spliterator.DISTINCT
+                    | Spliterator.NONNULL;
+            if (ascending) {
+                flags |= Spliterator.SORTED;
+            }
+            if (map.isFrozen()) {
+                flags |= Spliterator.IMMUTABLE;
+            }
+            return Spliterators.spliterator(iterator(), size(), flags);
+        }
+
+        @Override
+        public int hashCode() {
+            if (!map.isFrozen()) {
+                return HashUtils.replaceZero(computeHashCode());
+            }
+            if (hash == HashUtils.NO_HASH) {
+                hash = HashUtils.replaceZero(computeHashCode());
+            }
+            return hash;
+        }
+
+        private int computeHashCode() {
+            int h = 1;
+            int n = size();
+            for (int i = 0; i < n; i++) {
+                h = 31 * h + Objects.hashCode(get(i));
+            }
+            return h;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (o == null || getClass() != o.getClass()) {
+                return false;
+            }
+            var other = (MapSetView<?, ?, ?>) o;
+            int n = size();
+            if (other.size() != n) {
+                return false;
+            }
+            for (int i = 0; i < n; i++) {
+                if (!Objects.equals(get(i), other.get(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    static final class KeySetView<K extends Comparable<? super K>, V>
+            extends MapSetView<K, K, V> {
+
+        KeySetView(AbstractIndexedMap<K, V> map, boolean ascending) {
+            super(map, ascending);
+        }
+
+        @Override
+        public K get(int index) {
+            return map.keyAt(index);
+        }
+
+        @Override
+        public int indexOf(K element) {
+            Objects.requireNonNull(element);
+            return map.indexOfKey(element);
+        }
+
+        @Override
+        public K first() {
+            return map.firstKey();
+        }
+
+        @Override
+        public K last() {
+            return map.lastKey();
+        }
+
+        @Override
+        public K lower(K element) {
+            Objects.requireNonNull(element);
+            return map.lowerKey(element);
+        }
+
+        @Override
+        public K floor(K element) {
+            Objects.requireNonNull(element);
+            return map.floorKey(element);
+        }
+
+        @Override
+        public K ceiling(K element) {
+            Objects.requireNonNull(element);
+            return map.ceilingKey(element);
+        }
+
+        @Override
+        public K higher(K element) {
+            Objects.requireNonNull(element);
+            return map.higherKey(element);
+        }
+
+        @Override
+        public K find(ToIntFunction<? super K> comparison) {
+            return map.findKey(comparison);
+        }
+
+        @Override
+        public int findIndex(ToIntFunction<? super K> comparison) {
+            return map.findKeyIndex(comparison);
+        }
+
+        @Override
+        public int lowerBound(ToIntFunction<? super K> comparison) {
+            return map.lowerBound(comparison);
+        }
+
+        @Override
+        public int upperBound(ToIntFunction<? super K> comparison) {
+            return map.upperBound(comparison);
+        }
+
+        @Override
+        public K lower(ToIntFunction<? super K> comparison) {
+            return map.lowerKey(comparison);
+        }
+
+        @Override
+        public K floor(ToIntFunction<? super K> comparison) {
+            return map.floorKey(comparison);
+        }
+
+        @Override
+        public K ceiling(ToIntFunction<? super K> comparison) {
+            return map.ceilingKey(comparison);
+        }
+
+        @Override
+        public K higher(ToIntFunction<? super K> comparison) {
+            return map.higherKey(comparison);
+        }
+
+        @Override
+        public IndexedSet<K> subSet(int fromIndex, int toIndex) {
+            return map.subMap(fromIndex, toIndex).keySet();
+        }
+
+        @Override
+        public IndexedSet<K> subSet(K fromElement, boolean fromInclusive,
+                                    K toElement, boolean toInclusive) {
+            return map.subMap(fromElement, fromInclusive,
+                    toElement, toInclusive).keySet();
+        }
+
+        @Override
+        public IndexedSet<K> headSet(K toElement, boolean inclusive) {
+            return map.headMap(toElement, inclusive).keySet();
+        }
+
+        @Override
+        public IndexedSet<K> tailSet(K fromElement, boolean inclusive) {
+            return map.tailMap(fromElement, inclusive).keySet();
+        }
+
+        @Override
+        public IndexedSet<K> subSet(K fromElement, K toElement) {
+            return subSet(fromElement, true, toElement, false);
+        }
+
+        @Override
+        public IndexedSet<K> headSet(K toElement) {
+            return headSet(toElement, false);
+        }
+
+        @Override
+        public IndexedSet<K> tailSet(K fromElement) {
+            return tailSet(fromElement, true);
+        }
+
+        @Override
+        public IndexedSet<K> subSet(ToIntFunction<? super K> fromComparison,
+                                    ToIntFunction<? super K> toComparison) {
+            return map.subMap(fromComparison, toComparison).keySet();
+        }
+
+        @Override
+        public IndexedSet<K> headSet(ToIntFunction<? super K> toComparison) {
+            return map.headMap(toComparison).keySet();
+        }
+
+        @Override
+        public IndexedSet<K> tailSet(ToIntFunction<? super K> fromComparison) {
+            return map.tailMap(fromComparison).keySet();
+        }
+
+        @Override
+        public IndexedSet<K> descendingSet() {
+            return map.descendingMap().keySet();
+        }
+    }
+
+    static final class EntrySetView<K extends Comparable<? super K>, V>
+            extends MapSetView<Entry<K, V>, K, V> {
+
+        EntrySetView(AbstractIndexedMap<K, V> map, boolean ascending) {
+            super(map, ascending);
+        }
+
+        @Override
+        public Entry<K, V> get(int index) {
+            return map.entryAt(index);
+        }
+
+        @Override
+        public int indexOf(Entry<K, V> element) {
+            Objects.requireNonNull(element);
+            return map.indexOfKey(element.key());
+        }
+
+        @Override
+        public Entry<K, V> first() {
+            Entry<K, V> first = map.firstEntry();
+            if (first == null) {
+                throw new NoSuchElementException();
+            }
+            return first;
+        }
+
+        @Override
+        public Entry<K, V> last() {
+            Entry<K, V> last = map.lastEntry();
+            if (last == null) {
+                throw new NoSuchElementException();
+            }
+            return last;
+        }
+
+        @Override
+        public Entry<K, V> lower(Entry<K, V> element) {
+            Objects.requireNonNull(element);
+            return map.lowerEntry(element.key());
+        }
+
+        @Override
+        public Entry<K, V> floor(Entry<K, V> element) {
+            Objects.requireNonNull(element);
+            return map.floorEntry(element.key());
+        }
+
+        @Override
+        public Entry<K, V> ceiling(Entry<K, V> element) {
+            Objects.requireNonNull(element);
+            return map.ceilingEntry(element.key());
+        }
+
+        @Override
+        public Entry<K, V> higher(Entry<K, V> element) {
+            Objects.requireNonNull(element);
+            return map.higherEntry(element.key());
+        }
+
+        // The unary forms run through the map's key searches with the
+        // entry rebuilt from the probed key, so every presentation
+        // order works and the comparator contract holds
+        private ToIntFunction<? super K> byKey(
+                ToIntFunction<? super Entry<K, V>> comparison) {
+            Objects.requireNonNull(comparison);
+            return key -> comparison.applyAsInt(new Entry<>(key, map.get(key)));
+        }
+
+        @Override
+        public Entry<K, V> find(ToIntFunction<? super Entry<K, V>> comparison) {
+            int i = findIndex(comparison);
+            return i >= 0 ? get(i) : null;
+        }
+
+        @Override
+        public int findIndex(ToIntFunction<? super Entry<K, V>> comparison) {
+            return map.findKeyIndex(byKey(comparison));
+        }
+
+        @Override
+        public int lowerBound(ToIntFunction<? super Entry<K, V>> comparison) {
+            return map.lowerBound(byKey(comparison));
+        }
+
+        @Override
+        public int upperBound(ToIntFunction<? super Entry<K, V>> comparison) {
+            return map.upperBound(byKey(comparison));
+        }
+
+        @Override
+        public Entry<K, V> lower(ToIntFunction<? super Entry<K, V>> comparison) {
+            int i = lowerBound(comparison) - 1;
+            return i >= 0 ? get(i) : null;
+        }
+
+        @Override
+        public Entry<K, V> floor(ToIntFunction<? super Entry<K, V>> comparison) {
+            int i = upperBound(comparison) - 1;
+            return i >= 0 ? get(i) : null;
+        }
+
+        @Override
+        public Entry<K, V> ceiling(ToIntFunction<? super Entry<K, V>> comparison) {
+            int i = lowerBound(comparison);
+            return i < size() ? get(i) : null;
+        }
+
+        @Override
+        public Entry<K, V> higher(ToIntFunction<? super Entry<K, V>> comparison) {
+            int i = upperBound(comparison);
+            return i < size() ? get(i) : null;
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> subSet(int fromIndex, int toIndex) {
+            return map.subMap(fromIndex, toIndex).entrySet();
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> subSet(Entry<K, V> fromElement,
+                                              boolean fromInclusive,
+                                              Entry<K, V> toElement,
+                                              boolean toInclusive) {
+            return map.subMap(fromElement.key(), fromInclusive,
+                    toElement.key(), toInclusive).entrySet();
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> headSet(Entry<K, V> toElement,
+                                               boolean inclusive) {
+            return map.headMap(toElement.key(), inclusive).entrySet();
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> tailSet(Entry<K, V> fromElement,
+                                               boolean inclusive) {
+            return map.tailMap(fromElement.key(), inclusive).entrySet();
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> subSet(Entry<K, V> fromElement,
+                                              Entry<K, V> toElement) {
+            return subSet(fromElement, true, toElement, false);
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> headSet(Entry<K, V> toElement) {
+            return headSet(toElement, false);
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> tailSet(Entry<K, V> fromElement) {
+            return tailSet(fromElement, true);
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> subSet(
+                ToIntFunction<? super Entry<K, V>> fromComparison,
+                ToIntFunction<? super Entry<K, V>> toComparison) {
+            return map.subMap(byKey(fromComparison),
+                    byKey(toComparison)).entrySet();
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> headSet(
+                ToIntFunction<? super Entry<K, V>> toComparison) {
+            return map.headMap(byKey(toComparison)).entrySet();
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> tailSet(
+                ToIntFunction<? super Entry<K, V>> fromComparison) {
+            return map.tailMap(byKey(fromComparison)).entrySet();
+        }
+
+        @Override
+        public IndexedSet<Entry<K, V>> descendingSet() {
+            return map.descendingMap().entrySet();
+        }
+    }
+
+    static final class ValuesView<K extends Comparable<? super K>, V>
+            extends AbstractList<V> {
+
+        private final AbstractIndexedMap<K, V> map;
+
+        ValuesView(AbstractIndexedMap<K, V> map) {
+            this.map = map;
+        }
+
+        @Override
+        public V get(int index) {
+            return map.valueAt(index);
+        }
+
+        @Override
+        public int size() {
+            return map.size();
+        }
+
+        @Override
+        public Spliterator<V> spliterator() {
+            int flags = Spliterator.ORDERED;
+            if (map.isFrozen()) {
+                flags |= Spliterator.IMMUTABLE;
+            }
+            return Spliterators.spliterator(iterator(), size(), flags);
+        }
+
+        // every mutator refuses: the view never maps into the parent
+        @Override
+        public boolean addAll(Collection<? extends V> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean addAll(int index, Collection<? extends V> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean remove(Object element) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeAll(Collection<?> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean retainAll(Collection<?> elements) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean removeIf(Predicate<? super V> filter) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void replaceAll(UnaryOperator<V> operator) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void sort(Comparator<? super V> comparator) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void clear() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        protected void removeRange(int fromIndex, int toIndex) {
+            throw new UnsupportedOperationException();
         }
     }
 }

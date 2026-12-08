@@ -99,7 +99,7 @@ public enum DexVersion {
                 return version;
             }
         }
-        throw new IllegalArgumentException("Can`t find DexVersion for api " + api);
+        throw new IllegalArgumentException("Can't find DexVersion for api " + api);
     }
 
     public static DexVersion forMagic(long magic) {

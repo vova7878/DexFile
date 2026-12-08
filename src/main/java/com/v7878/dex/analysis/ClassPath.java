@@ -443,7 +443,7 @@ public class ClassPath {
     /**
      * A port of {@code ClassLinker::ResolveMethodId} → {@code ClassLinker::FindResolvedMethod}:
      * resolution without access checks (the SkipAccessChecks path of
-     * NterpGetMethod – verified code). An array reference class is normalized
+     * {@code art::NterpGetMethod} – verified code). An array reference class is normalized
      * to j.l.Object.
      */
     public Result<ResolvedMethod> resolveMethod(MethodId mid) {
