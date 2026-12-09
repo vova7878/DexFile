@@ -1,5 +1,7 @@
 package com.v7878.dex.rewriter;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.ReferenceType;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.AnnotationElement;
@@ -38,11 +40,8 @@ import com.v7878.dex.immutable.value.EncodedType;
 import com.v7878.dex.immutable.value.EncodedValue;
 import com.v7878.dex.util.Converter;
 
-import java.util.Collections;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 import java.util.function.Function;
 
 public class DexRewriter {
@@ -51,13 +50,13 @@ public class DexRewriter {
                 Objects.requireNonNull(rewriter.apply(value)));
     }
 
-    private static <T extends Comparable<? super T>> NavigableSet<T> rewriteNavigableSet(
-            NavigableSet<? extends T> set, Function<T, T> rewriter) {
-        var out = new TreeSet<T>();
+    private static <T extends Comparable<? super T>> IndexedSet<T> rewriteSet(
+            IndexedSet<T> set, Function<T, T> rewriter) {
+        var out = new ArrayIndexedSet<T>(set.size());
         for (var value : set) {
             out.add(Objects.requireNonNull(rewriter.apply(value)));
         }
-        return Collections.unmodifiableNavigableSet(out);
+        return out.freeze();
     }
 
     private static <T> T rewriteNullable(T value, Function<T, T> rewriter) {
@@ -75,9 +74,9 @@ public class DexRewriter {
                 rewriteNullable(value.getSuperclass(), this::rewriteTypeId),
                 rewriteList(value.getInterfaces(), this::rewriteTypeId),
                 value.getSourceFile(),
-                rewriteNavigableSet(value.getFields(), this::rewriteFieldDef),
-                rewriteNavigableSet(value.getMethods(), this::rewriteMethodDef),
-                rewriteNavigableSet(value.getAnnotations(), this::rewriteAnnotation)
+                rewriteSet(value.getFields(), this::rewriteFieldDef),
+                rewriteSet(value.getMethods(), this::rewriteMethodDef),
+                rewriteSet(value.getAnnotations(), this::rewriteAnnotation)
         );
     }
 
@@ -132,7 +131,7 @@ public class DexRewriter {
         return Annotation.raw(
                 value.getVisibility(),
                 rewriteTypeId(value.getType()),
-                rewriteNavigableSet(value.getElements(), this::rewriteAnnotationElement)
+                rewriteSet(value.getElements(), this::rewriteAnnotationElement)
         );
     }
 
@@ -159,7 +158,7 @@ public class DexRewriter {
                 var annotation = (EncodedAnnotation) value;
                 yield EncodedAnnotation.raw(
                         rewriteTypeId(annotation.getType()),
-                        rewriteNavigableSet(annotation.getElements(), this::rewriteAnnotationElement)
+                        rewriteSet(annotation.getElements(), this::rewriteAnnotationElement)
                 );
             }
             default -> value;
@@ -173,7 +172,7 @@ public class DexRewriter {
                 value.getAccessFlags(),
                 value.getHiddenApiFlags(),
                 rewriteNullable(value.getInitialValue(), this::rewriteEncodedValue),
-                rewriteNavigableSet(value.getAnnotations(), this::rewriteAnnotation)
+                rewriteSet(value.getAnnotations(), this::rewriteAnnotation)
         );
     }
 
@@ -185,7 +184,7 @@ public class DexRewriter {
                 value.getAccessFlags(),
                 value.getHiddenApiFlags(),
                 rewriteNullable(value.getImplementation(), this::rewriteMethodImplementation),
-                rewriteNavigableSet(value.getAnnotations(), this::rewriteAnnotation)
+                rewriteSet(value.getAnnotations(), this::rewriteAnnotation)
         );
     }
 
@@ -193,7 +192,7 @@ public class DexRewriter {
         return MethodImplementation.raw(
                 value.getRegisterCount(),
                 rewriteList(value.getInstructions(), this::rewriteInstruction),
-                rewriteNavigableSet(value.getTryBlocks(), this::rewriteTryBlock),
+                rewriteSet(value.getTryBlocks(), this::rewriteTryBlock),
                 rewriteList(value.getDebugItems(), this::rewriteDebugItem)
         );
     }
@@ -316,7 +315,7 @@ public class DexRewriter {
         return Parameter.raw(
                 rewriteTypeId(value.getType()),
                 value.getName(),
-                rewriteNavigableSet(value.getAnnotations(), this::rewriteAnnotation)
+                rewriteSet(value.getAnnotations(), this::rewriteAnnotation)
         );
     }
 }

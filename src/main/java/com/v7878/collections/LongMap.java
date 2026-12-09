@@ -1,6 +1,7 @@
 package com.v7878.collections;
 
 import com.v7878.dex.util.EmptyArrays;
+import com.v7878.dex.util.HashUtils;
 
 import java.util.Arrays;
 import java.util.Iterator;
@@ -17,6 +18,7 @@ public final class LongMap<E> implements Iterable<LongMap.Entry<E>> {
     private long[] keys;
     private Object[] values;
     private int size;
+    private transient int hash = HashUtils.NO_HASH;
 
     public LongMap() {
         this(0);
@@ -314,11 +316,11 @@ public final class LongMap<E> implements Iterable<LongMap.Entry<E>> {
      */
     @SuppressWarnings("unchecked")
     public E replace(long key, E value) {
-        checkWritable();
         int i = indexOfKeyRaw(key);
         if (i >= 0) {
             Object last = values[i];
             if (last != DELETED) {
+                checkWritable();
                 values[i] = value;
                 return (E) last;
             }
@@ -339,11 +341,11 @@ public final class LongMap<E> implements Iterable<LongMap.Entry<E>> {
      */
     @SuppressWarnings("unchecked")
     public E putIfAbsent(long key, E value) {
-        checkWritable();
         int i = indexOfKeyRaw(key);
         if (i >= 0) {
             Object last = values[i];
             if (last == DELETED) {
+                checkWritable();
                 values[i] = value;
                 return null;
             }
@@ -351,10 +353,12 @@ public final class LongMap<E> implements Iterable<LongMap.Entry<E>> {
         }
         i = ~i;
         if (i < size && values[i] == DELETED) {
+            checkWritable();
             keys[i] = key;
             values[i] = value;
             return null;
         }
+        checkWritable();
         if (garbage && size >= keys.length) {
             gc();
             // Search again because indices may have changed
@@ -376,11 +380,11 @@ public final class LongMap<E> implements Iterable<LongMap.Entry<E>> {
      */
     @SuppressWarnings("unchecked")
     public E computeIfAbsent(long key, LongFunction<? extends E> mapper) {
-        checkWritable();
         int i = indexOfKeyRaw(key);
         if (i >= 0) {
             Object last = values[i];
             if (last == DELETED) {
+                checkWritable();
                 E new_value = mapper.apply(key);
                 values[i] = new_value;
                 return new_value;
@@ -389,11 +393,13 @@ public final class LongMap<E> implements Iterable<LongMap.Entry<E>> {
         }
         i = ~i;
         if (i < size && values[i] == DELETED) {
+            checkWritable();
             E new_value = mapper.apply(key);
             keys[i] = key;
             values[i] = new_value;
             return new_value;
         }
+        checkWritable();
         if (garbage && size >= keys.length) {
             gc();
             // Search again because indices may have changed
@@ -587,22 +593,27 @@ public final class LongMap<E> implements Iterable<LongMap.Entry<E>> {
                 && contentEquals(other);
     }
 
-    public int contentHashCode() {
-        int hash = 0;
-        int length = size();
-        // the size() call above took care of gc() compaction
-        for (int index = 0; index < length; index++) {
-            int key = Long.hashCode(keys[index]);
-            Object value = values[index];
-            hash = 31 * hash + key;
-            hash = 31 * hash + Objects.hashCode(value);
-        }
-        return hash;
-    }
-
     @Override
     public int hashCode() {
-        return contentHashCode();
+        int h = hash;
+        if (h == HashUtils.NO_HASH) {
+            h = HashUtils.replaceZero(computeHashCode());
+        }
+        if (ro) hash = h;
+        return h;
+    }
+
+    public int computeHashCode() {
+        int h = 1;
+        int length = size();
+        // the size() call above took care of gc() compaction
+        for (int i = 0; i < length; i++) {
+            var key = keys[i];
+            var value = values[i];
+            h = 31 * h + Long.hashCode(key);
+            h = 31 * h + Objects.hashCode(value);
+        }
+        return h;
     }
 
     public boolean trimToSize() {

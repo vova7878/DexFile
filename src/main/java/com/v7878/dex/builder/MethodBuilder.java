@@ -2,6 +2,8 @@ package com.v7878.dex.builder;
 
 import static com.v7878.dex.DexConstants.ACC_STATIC;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.MethodDef;
@@ -10,15 +12,12 @@ import com.v7878.dex.immutable.MethodImplementation;
 import com.v7878.dex.immutable.Parameter;
 import com.v7878.dex.immutable.ProtoId;
 import com.v7878.dex.immutable.TypeId;
-import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.Converter;
 import com.v7878.dex.util.Preconditions;
 import com.v7878.dex.util.ShortyUtils;
 
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 import java.util.function.Consumer;
 
 public final class MethodBuilder {
@@ -29,7 +28,7 @@ public final class MethodBuilder {
     private int access_flags;
     private int hiddenapi_flags;
     private MethodImplementation implementation;
-    private final NavigableSet<Annotation> annotations;
+    private final ArrayIndexedSet<Annotation> annotations;
 
     public String getName() {
         return name;
@@ -55,12 +54,12 @@ public final class MethodBuilder {
         return implementation;
     }
 
-    public NavigableSet<Annotation> getAnnotations() {
+    public IndexedSet<Annotation> getAnnotations() {
         return annotations;
     }
 
     private MethodBuilder() {
-        this.annotations = new TreeSet<>();
+        this.annotations = new ArrayIndexedSet<>();
     }
 
     public static MethodBuilder newInstance() {
@@ -253,7 +252,7 @@ public final class MethodBuilder {
      */
     public MethodBuilder setAnnotations(Iterable<Annotation> annotations) {
         this.annotations.clear();
-        CollectionUtils.addAll(this.annotations, annotations);
+        this.annotations.addAll(annotations);
         return this;
     }
 
@@ -268,7 +267,7 @@ public final class MethodBuilder {
      * {@code null} is treated as an empty collection.
      */
     public MethodBuilder withAnnotations(Iterable<Annotation> annotations) {
-        CollectionUtils.replaceAll(this.annotations, annotations);
+        this.annotations.replaceAll(annotations);
         return this;
     }
 
@@ -283,7 +282,7 @@ public final class MethodBuilder {
      * {@code null} is treated as an empty collection.
      */
     public MethodBuilder withoutAnnotations(Iterable<Annotation> annotations) {
-        CollectionUtils.removeAll(this.annotations, annotations);
+        this.annotations.removeAll(annotations);
         return this;
     }
 

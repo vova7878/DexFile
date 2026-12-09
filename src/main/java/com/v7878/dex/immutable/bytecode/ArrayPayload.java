@@ -53,7 +53,11 @@ public final class ArrayPayload extends Instruction implements ArrayPayloadInstr
 
     @Override
     public int hashCode() {
-        return Objects.hash(getOpcode(), getElementWidth(), getArrayElements());
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getOpcode());
+        h = 31 * h + Integer.hashCode(getElementWidth());
+        h = 31 * h + Objects.hashCode(getArrayElements());
+        return h;
     }
 
     @Override
@@ -75,7 +79,7 @@ public final class ArrayPayload extends Instruction implements ArrayPayloadInstr
         var cases = elements;
         if (!cases.isEmpty()) {
             builder.append(cases.stream().map(Objects::toString)
-                    .collect(Collectors.joining("\n\t,", "\n\t", "\n")));
+                    .collect(Collectors.joining("\n\t", "\n\t", "\n")));
         }
         builder.append("}");
         return builder.toString();

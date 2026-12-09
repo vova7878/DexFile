@@ -2,6 +2,7 @@ package com.v7878.dex;
 
 import static com.v7878.dex.util.Checks.checkIndex;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.immutable.Annotatable;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.CallSiteId;
@@ -20,12 +21,17 @@ import com.v7878.dex.raw.DexReader.ClassDefHeader;
 import com.v7878.dex.raw.DexWriter;
 import com.v7878.dex.raw.MapItem;
 import com.v7878.dex.raw.SharedData;
+import com.v7878.dex.raw.WriterUtils;
+import com.v7878.dex.raw.legacy.Dex007Reader.ClassDefHeader007;
+import com.v7878.dex.raw.legacy.Dex009Reader.ClassDefHeader009;
+import com.v7878.dex.raw.legacy.Dex012Reader.ClassDefHeader012;
+import com.v7878.dex.raw.legacy.Dex013Reader.ClassDefHeader013;
+import com.v7878.dex.raw.legacy.LegacyDexWriter;
 import com.v7878.dex.util.EmptyArrays;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public final class DexIO {
@@ -40,7 +46,8 @@ public final class DexIO {
         int offset();
     }
 
-    public sealed interface ClassHeader extends Annotatable permits ClassDef, ClassDefHeader {
+    public sealed interface ClassHeader extends Annotatable permits ClassDef, ClassDefHeader,
+            ClassDefHeader007, ClassDefHeader009, ClassDefHeader012, ClassDefHeader013 {
         TypeId getType();
 
         int getAccessFlags();
@@ -49,7 +56,7 @@ public final class DexIO {
 
         List<TypeId> getInterfaces();
 
-        NavigableSet<Annotation> getAnnotations();
+        IndexedSet<Annotation> getAnnotations();
     }
 
     public sealed interface DexReaderCache permits DexReader {
@@ -310,6 +317,11 @@ public final class DexIO {
 
     public static int balance(WriteOptions options, List<ClassDef> classes,
                               List<Dex> dexes, boolean last) {
+        var version = options.getDexVersion();
+        if (version.isMilestone()) {
+            // TODO
+            throw new IllegalArgumentException("Unsupported dex version: " + version);
+        }
         return DexBalancer.balance(classes, dexes, options, last);
     }
 
@@ -328,7 +340,11 @@ public final class DexIO {
     public static byte[] write(WriteOptions options, Dex data) {
         Objects.requireNonNull(options);
         Objects.requireNonNull(data);
-        var io = new ByteArrayIO();
+        if (options.getDexVersion().isMilestone()) {
+            return LegacyDexWriter.write(options, data);
+        }
+        var io = new ByteArrayIO(WriterUtils.estimateOutputSize(
+                options, data.getClasses().size()));
         var shared_data = new SharedData();
         DexWriter writer = new DexWriter(options,
                 shared_data, io, data, true);
@@ -354,7 +370,15 @@ public final class DexIO {
                     "Illegal dex container version " + version);
         }
         for (var dex : data) Objects.requireNonNull(dex);
-        var io = new ByteArrayIO();
+        // components share string data, so the per-component sum
+        // over-estimates the container, which is the safe direction for
+        // a capacity hint
+        long capacity = 0;
+        for (var dex : data) {
+            capacity += WriterUtils.estimateOutputSize(
+                    options, dex.getClasses().size());
+        }
+        var io = new ByteArrayIO((int) Math.min(capacity, Integer.MAX_VALUE - 8L));
         var shared_data = new SharedData();
         var writers = new DexWriter[data.length];
         for (int i = 0; i < data.length; i++) {

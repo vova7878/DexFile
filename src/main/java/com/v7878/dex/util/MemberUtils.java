@@ -1,120 +1,124 @@
 package com.v7878.dex.util;
 
-import static com.v7878.dex.DexConstants.ACC_DIRECT_MASK;
-import static com.v7878.dex.DexConstants.ACC_STATIC;
-
-import com.v7878.dex.AnnotationVisibility;
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.AnnotationElement;
 import com.v7878.dex.immutable.FieldDef;
 import com.v7878.dex.immutable.MethodDef;
-import com.v7878.dex.immutable.Parameter;
 import com.v7878.dex.immutable.ProtoId;
 import com.v7878.dex.immutable.TryBlock;
 import com.v7878.dex.immutable.TypeId;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
-import com.v7878.dex.immutable.value.EncodedNull;
 
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 import java.util.function.BiConsumer;
 
 public class MemberUtils {
-    private static FieldDef searchableField(String name, TypeId type, boolean is_static) {
-        return FieldDef.raw(name, type, is_static ? ACC_STATIC : 0,
-                0, null, Collections.emptyNavigableSet());
+
+    public static IndexedSet<FieldDef> getStaticFieldsSubset(IndexedSet<FieldDef> set) {
+        return set.subSet(0, set.lowerBound(f -> f.isStatic() ? -1 : 1));
     }
 
-    private static MethodDef searchableMethod(String name, TypeId ret, List<Parameter> parameters, boolean is_direct) {
-        return MethodDef.unchecked(name, ret, parameters, is_direct ? ACC_DIRECT_MASK : 0,
-                0, null, Collections.emptyNavigableSet());
+    public static IndexedSet<FieldDef> getInstanceFieldsSubset(IndexedSet<FieldDef> set) {
+        return set.subSet(set.lowerBound(f -> f.isStatic() ? -1 : 1), set.size());
     }
 
-    private static Annotation searchableAnnotation(TypeId type) {
-        return Annotation.raw(AnnotationVisibility.RUNTIME, type, Collections.emptyNavigableSet());
+    public static IndexedSet<MethodDef> getDirectMethodsSubset(IndexedSet<MethodDef> set) {
+        return set.subSet(0, set.lowerBound(m -> m.isDirect() ? -1 : 1));
     }
 
-    private static AnnotationElement searchableAnnotationElement(String name) {
-        return AnnotationElement.of(name, EncodedNull.INSTANCE);
+    public static IndexedSet<MethodDef> getVirtualMethodsSubset(IndexedSet<MethodDef> set) {
+        return set.subSet(set.lowerBound(m -> m.isDirect() ? -1 : 1), set.size());
     }
 
-    private static TryBlock searchableTryBlock(int address) {
-        return TryBlock.raw(address, 0, 0, List.of());
-    }
-
-    private static final TypeId FIRST_TYPE = TypeId.raw("");
-    private static final FieldDef FIRST_INSTANCE_FIELD =
-            searchableField("", FIRST_TYPE, false);
-    private static final MethodDef FIRST_VIRTUAL_METHOD =
-            searchableMethod("", FIRST_TYPE, Collections.emptyList(), false);
-
-    public static NavigableSet<FieldDef> getStaticFieldsSubset(NavigableSet<FieldDef> set) {
-        return set.headSet(FIRST_INSTANCE_FIELD, false);
-    }
-
-    public static NavigableSet<FieldDef> getInstanceFieldsSubset(NavigableSet<FieldDef> set) {
-        return set.tailSet(FIRST_INSTANCE_FIELD, true);
-    }
-
-    public static NavigableSet<MethodDef> getDirectMethodsSubset(NavigableSet<MethodDef> set) {
-        return set.headSet(FIRST_VIRTUAL_METHOD, false);
-    }
-
-    public static NavigableSet<MethodDef> getVirtualMethodsSubset(NavigableSet<MethodDef> set) {
-        return set.tailSet(FIRST_VIRTUAL_METHOD, true);
-    }
-
-    public static NavigableSet<FieldDef> mergeFields(List<FieldDef> static_, List<FieldDef> instance) {
-        var out = new TreeSet<FieldDef>();
+    public static IndexedSet<FieldDef> mergeFields(List<FieldDef> static_, List<FieldDef> instance) {
+        var out = new ArrayIndexedSet<FieldDef>(sizeOf(static_) + sizeOf(instance));
         if (static_ != null) for (var field : static_) {
             MemberUtils.addField(out, field);
         }
         if (instance != null) for (var field : instance) {
             MemberUtils.addField(out, field);
         }
-        return Collections.unmodifiableNavigableSet(out);
+        return out.freeze();
     }
 
-    public static NavigableSet<MethodDef> mergeMethods(List<MethodDef> direct, List<MethodDef> virtual) {
-        var out = new TreeSet<MethodDef>();
+    public static IndexedSet<MethodDef> mergeMethods(List<MethodDef> direct, List<MethodDef> virtual) {
+        var out = new ArrayIndexedSet<MethodDef>(sizeOf(direct) + sizeOf(virtual));
         if (direct != null) for (var method : direct) {
             MemberUtils.addMethod(out, method);
         }
         if (virtual != null) for (var method : virtual) {
             MemberUtils.addMethod(out, method);
         }
-        return Collections.unmodifiableNavigableSet(out);
+        return out.freeze();
     }
 
-    public static FieldDef findField(NavigableSet<FieldDef> fields, boolean is_static, String name, TypeId type) {
+    private static int sizeOf(List<?> list) {
+        return list == null ? 0 : list.size();
+    }
+
+    public static FieldDef findField(IndexedSet<FieldDef> fields, boolean is_static,
+                                     String name, TypeId type) {
         Objects.requireNonNull(name);
         Objects.requireNonNull(type);
-        return CollectionUtils.findValue(fields, searchableField(name, type, is_static));
+        return fields.find(f -> {
+            // static fields come first, as in compareTo
+            int out = -Boolean.compare(f.isStatic(), is_static);
+            if (out != 0) return out;
+            out = f.getName().compareTo(name);
+            if (out != 0) return out;
+            return f.getType().compareTo(type);
+        });
     }
 
-    public static MethodDef findMethod(NavigableSet<MethodDef> methods, boolean is_direct, String name, ProtoId proto) {
+    public static MethodDef findMethod(IndexedSet<MethodDef> methods, boolean is_direct,
+                                       String name, ProtoId proto) {
         Objects.requireNonNull(name);
         Objects.requireNonNull(proto);
-        return CollectionUtils.findValue(methods, searchableMethod(name, proto.getReturnType(),
-                Parameter.listOf(proto.getParameterTypes()), is_direct));
+        var ret = proto.getReturnType();
+        var params = proto.getParameterTypes();
+        return methods.find(m -> {
+            // direct methods come first, as in compareTo
+            int out = -Boolean.compare(m.isDirect(), is_direct);
+            if (out != 0) return out;
+            out = m.getName().compareTo(name);
+            if (out != 0) return out;
+            out = m.getReturnType().compareTo(ret);
+            if (out != 0) return out;
+            var parameters = m.getParameters();
+            int min = Math.min(parameters.size(), params.size());
+            for (int i = 0; i < min; i++) {
+                out = parameters.get(i).getType().compareTo(params.get(i));
+                if (out != 0) return out;
+            }
+            return Integer.compare(parameters.size(), params.size());
+        });
     }
 
-    public static Annotation findAnnotation(NavigableSet<Annotation> annotations, TypeId type) {
+    public static Annotation findAnnotation(IndexedSet<Annotation> annotations, TypeId type) {
         Objects.requireNonNull(type);
-        return CollectionUtils.findValue(annotations, searchableAnnotation(type));
+        return annotations.find(a -> a.getType().compareTo(type));
     }
 
-    public static AnnotationElement findElement(NavigableSet<AnnotationElement> annotations, String name) {
+    public static AnnotationElement findElement(IndexedSet<AnnotationElement> annotations, String name) {
         Objects.requireNonNull(name);
-        return CollectionUtils.findValue(annotations, searchableAnnotationElement(name));
+        return annotations.find(e -> e.getName().compareTo(name));
     }
 
-    public static TryBlock findTryBlock(NavigableSet<TryBlock> blocks, int address) {
-        var block = searchableTryBlock(address);
-        var floor = blocks.floor(block);
+    public static TryBlock findTryBlock(IndexedSet<TryBlock> blocks, int address) {
+        Preconditions.checkCodeAddress(address);
+        var floor = blocks.floor(b -> {
+            int out = Integer.compare(b.getStartAddress(), address);
+            if (out != 0) return out;
+            // the probe has zero length, so every real block with the same
+            // start sorts before it, the longest first as in compareTo
+            return -Integer.compare(b.getUnitCount(), 0);
+        });
         if (floor == null) return null;
         if (floor.getStartAddress() <= address
                 && address < floor.getEndAddress()) {
@@ -123,96 +127,145 @@ public class MemberUtils {
         return null;
     }
 
-    public static void addAnnotationElement(NavigableSet<AnnotationElement> elements, AnnotationElement value) {
-        if (!elements.add(value)) {
-            throw new IllegalArgumentException(String.format(
-                    "Duplicate annotation element with name %s", value.getName()
-            ));
+    public static void addAnnotationElement(IndexedSet<AnnotationElement> elements, AnnotationElement value) {
+        if (!elements.append(value)) {
+            throw duplicate(value);
         }
     }
 
-    public static void addAnnotation(NavigableSet<Annotation> annotations, Annotation value) {
-        if (!annotations.add(value)) {
-            throw new IllegalArgumentException(String.format(
-                    "Duplicate annotation with type %s", value.getType()
-            ));
+    public static void addAnnotation(IndexedSet<Annotation> annotations, Annotation value) {
+        if (!annotations.append(value)) {
+            throw duplicate(value);
         }
     }
 
-    public static void addMethod(NavigableSet<MethodDef> methods, MethodDef value) {
-        if (!methods.add(value)) {
-            throw new IllegalArgumentException(String.format(
-                    "Duplicate method with signature %s", value.getName() + value.getProto()
-            ));
+    public static void addMethod(IndexedSet<MethodDef> methods, MethodDef value) {
+        if (!methods.append(value)) {
+            throw duplicate(value);
         }
     }
 
-    public static void addField(NavigableSet<FieldDef> fields, FieldDef value) {
-        if (!fields.add(value)) {
-            throw new IllegalArgumentException(String.format(
-                    "Duplicate field with signature %s", value.getName() + ":" + value.getType()
-            ));
+    public static void addField(IndexedSet<FieldDef> fields, FieldDef value) {
+        if (!fields.append(value)) {
+            throw duplicate(value);
         }
     }
 
-    public static void addTryBlock(NavigableSet<TryBlock> blocks, TryBlock value) {
-        if (!blocks.add(value)) {
-            throw new IllegalArgumentException(String.format(
-                    "Duplicate try block %s", value));
+    public static void addTryBlock(IndexedSet<TryBlock> blocks, TryBlock value) {
+        if (!blocks.append(value)) {
+            throw duplicate(value);
         }
     }
 
-    public static void addSwitchElement(NavigableSet<SwitchElement> elements, SwitchElement value) {
-        if (!elements.add(value)) {
-            throw new IllegalArgumentException(
-                    "Duplicate switch key: " + value.getKey());
+    public static void addSwitchElement(IndexedSet<SwitchElement> elements, SwitchElement value) {
+        if (!elements.append(value)) {
+            throw duplicate(value);
         }
+    }
+
+    // The duplicate message of each member kind is constructed here and
+    // nowhere else: the add* helpers and the toSet reporters both throw it
+    private static IllegalArgumentException duplicate(AnnotationElement value) {
+        return new IllegalArgumentException(String.format(
+                "Duplicate annotation element with name %s", value.getName()));
+    }
+
+    private static IllegalArgumentException duplicate(Annotation value) {
+        return new IllegalArgumentException(String.format(
+                "Duplicate annotation with type %s", value.getType()));
+    }
+
+    private static IllegalArgumentException duplicate(MethodDef value) {
+        return new IllegalArgumentException(String.format(
+                "Duplicate method with signature %s", value.getName() + value.getProto()));
+    }
+
+    private static IllegalArgumentException duplicate(FieldDef value) {
+        return new IllegalArgumentException(String.format(
+                "Duplicate field with signature %s", value.getName() + ":" + value.getType()));
+    }
+
+    private static IllegalArgumentException duplicate(TryBlock value) {
+        return new IllegalArgumentException(String.format(
+                "Duplicate try block %s", value));
+    }
+
+    private static IllegalArgumentException duplicate(SwitchElement value) {
+        return new IllegalArgumentException(
+                "Duplicate switch key: " + value.getKey());
     }
 
     /**
-     * Builds an unmodifiable set through the typed {@code add*} helper, so a
-     * duplicate is rejected with a message that names the colliding member.
+     * Builds a frozen set, so a duplicate is rejected with a message that
+     * names the second of the colliding pair.
      * <p>
-     * The source is always traversed element by element: even a
-     * {@link NavigableSet} argument is not copied with {@code addAll}, because
-     * with a custom comparator its contents are not necessarily the same set as
-     * the one built with the natural ordering.
+     * An {@link ArrayIndexedSet} argument needs no duplicate check: a
+     * frozen one is reused as is and a mutable one copied, since its
+     * natural ordering already rejects duplicates. Any
+     * other source is sorted and checked for adjacent {@code compareTo}
+     * pairs, so a set with a custom comparator cannot hide one.
      */
-    private static <T extends Comparable<? super T>> NavigableSet<T> toSet(
-            Iterable<T> values, BiConsumer<NavigableSet<T>, T> adder) {
+    @SuppressWarnings("unchecked")
+    private static <T extends Comparable<? super T>> IndexedSet<T> toSet(
+            Iterable<T> values, BiConsumer<T, T> duplicateReporter) {
         if (values == null) {
-            return Collections.emptyNavigableSet();
+            return IndexedSet.empty();
         }
-        var out = new TreeSet<T>();
+        if (values instanceof ArrayIndexedSet<T> set) {
+            return set.duplicate().freeze();
+        }
+        var list = new ArrayList<T>(
+                values instanceof Collection<T> c ? c.size() : 0
+        );
         for (var value : values) {
-            adder.accept(out, value);
+            list.add(Objects.requireNonNull(value));
         }
-        return Collections.unmodifiableNavigableSet(out);
+        Object[] array = list.toArray();
+        Arrays.sort(array);
+        for (int i = 1; i < array.length; i++) {
+            T prev = (T) array[i - 1], cur = (T) array[i];
+            if (prev.compareTo(cur) == 0) {
+                duplicateReporter.accept(prev, cur);
+            }
+        }
+        return ArrayIndexedSet.ofSorted(array);
     }
 
-    public static NavigableSet<FieldDef> toFieldSet(Iterable<FieldDef> fields) {
-        return toSet(fields, MemberUtils::addField);
+    public static IndexedSet<FieldDef> toFieldSet(Iterable<FieldDef> fields) {
+        return toSet(fields, (prev, cur) -> {
+            throw duplicate(cur);
+        });
     }
 
-    public static NavigableSet<MethodDef> toMethodSet(Iterable<MethodDef> methods) {
-        return toSet(methods, MemberUtils::addMethod);
+    public static IndexedSet<MethodDef> toMethodSet(Iterable<MethodDef> methods) {
+        return toSet(methods, (prev, cur) -> {
+            throw duplicate(cur);
+        });
     }
 
-    public static NavigableSet<Annotation> toAnnotationSet(Iterable<Annotation> annotations) {
-        return toSet(annotations, MemberUtils::addAnnotation);
+    public static IndexedSet<Annotation> toAnnotationSet(Iterable<Annotation> annotations) {
+        return toSet(annotations, (prev, cur) -> {
+            throw duplicate(cur);
+        });
     }
 
-    public static NavigableSet<AnnotationElement> toAnnotationElementSet(
+    public static IndexedSet<AnnotationElement> toAnnotationElementSet(
             Iterable<AnnotationElement> elements) {
-        return toSet(elements, MemberUtils::addAnnotationElement);
+        return toSet(elements, (prev, cur) -> {
+            throw duplicate(cur);
+        });
     }
 
-    public static NavigableSet<TryBlock> toTryBlockSet(Iterable<TryBlock> blocks) {
-        return toSet(blocks, MemberUtils::addTryBlock);
+    public static IndexedSet<TryBlock> toTryBlockSet(Iterable<TryBlock> blocks) {
+        return toSet(blocks, (prev, cur) -> {
+            throw duplicate(cur);
+        });
     }
 
-    public static NavigableSet<SwitchElement> toSwitchElementSet(
+    public static IndexedSet<SwitchElement> toSwitchElementSet(
             Iterable<SwitchElement> elements) {
-        return toSet(elements, MemberUtils::addSwitchElement);
+        return toSet(elements, (prev, cur) -> {
+            throw duplicate(cur);
+        });
     }
 }

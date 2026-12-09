@@ -19,7 +19,7 @@ public final class InstructionRaw0c extends Instruction
     private final Object reference;
 
     private InstructionRaw0c(Opcode opcode, ReferenceType type, Object reference) {
-        super(Preconditions.checkFormat(opcode, "raw0c",
+        super(Preconditions.checkFormat(opcode, "Raw0c",
                 FormatRaw10c, FormatRaw20c, FormatWrapper40ci));
         this.type = Objects.requireNonNull(type);
         this.reference = ReferenceType.validate(type, reference);
@@ -41,7 +41,11 @@ public final class InstructionRaw0c extends Instruction
 
     @Override
     public int hashCode() {
-        return Objects.hash(getOpcode(), type, reference);
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getOpcode());
+        h = 31 * h + Objects.hashCode(type);
+        h = 31 * h + Objects.hashCode(reference);
+        return h;
     }
 
     @Override

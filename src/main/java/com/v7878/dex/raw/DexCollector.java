@@ -2,6 +2,9 @@ package com.v7878.dex.raw;
 
 import static com.v7878.dex.DexConstants.NO_OFFSET;
 
+import com.v7878.collections.ArrayIndexedMap;
+import com.v7878.collections.IndexedMap;
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.ReferenceType;
 import com.v7878.dex.WriteOptions.RawFix;
 import com.v7878.dex.WriteOptions.StringFix;
@@ -34,23 +37,18 @@ import com.v7878.dex.immutable.value.EncodedField;
 import com.v7878.dex.immutable.value.EncodedMethod;
 import com.v7878.dex.immutable.value.EncodedMethodHandle;
 import com.v7878.dex.immutable.value.EncodedMethodType;
-import com.v7878.dex.immutable.value.EncodedString;
 import com.v7878.dex.immutable.value.EncodedType;
 import com.v7878.dex.immutable.value.EncodedValue;
-import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.Converter;
+import com.v7878.dex.util.IntegerPool;
 import com.v7878.dex.util.ShortyUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.NavigableMap;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeMap;
-import java.util.TreeSet;
 
 public class DexCollector {
     private static final Integer NO_OFFSET_I = NO_OFFSET;
@@ -59,41 +57,6 @@ public class DexCollector {
         int getStringCount();
 
         int getStringIndex(String value);
-    }
-
-    public record CallSiteIdContainer(CallSiteId value, EncodedArray array)
-            implements Comparable<CallSiteIdContainer> {
-        @Override
-        public boolean equals(Object obj) {
-            if (this == obj) return true;
-            return obj instanceof CallSiteIdContainer that
-                    && Objects.equals(value, that.value);
-        }
-
-        @Override
-        public int hashCode() {
-            return value.hashCode();
-        }
-
-        @Override
-        public int compareTo(CallSiteIdContainer other) {
-            return CollectionUtils.compareNonNull(value, other.value);
-        }
-
-        private static List<EncodedValue> toList(CallSiteId value) {
-            Objects.requireNonNull(value);
-            var extra_args = value.getExtraArguments();
-            var list = new ArrayList<EncodedValue>(extra_args.size() + 3);
-            list.add(EncodedMethodHandle.of(value.getMethodHandle()));
-            list.add(EncodedString.of(value.getMethodName()));
-            list.add(EncodedMethodType.of(value.getMethodProto()));
-            list.addAll(extra_args);
-            return list;
-        }
-
-        public static CallSiteIdContainer of(CallSiteId callsite) {
-            return new CallSiteIdContainer(callsite, EncodedArray.raw(toList(callsite)));
-        }
     }
 
     public record FieldDefContainer(FieldDef value, FieldId id) {
@@ -146,12 +109,16 @@ public class DexCollector {
             this.compact = compact;
 
             this.debug_info_offset = -1;
-            this.hash = compact
-                    // For compact dex files, debug info is not compared
-                    ? Objects.hash(ins, /* outs, */ value.getRegisterCount(),
-                    value.getInstructions(), value.getTryBlocks())
-                    : Objects.hash(ins, /* outs, */ value.getRegisterCount(),
-                    value.getInstructions(), value.getTryBlocks(), debug_info);
+            // For compact dex files, debug info is not compared
+            int h = 1;
+            h = 31 * h + Integer.hashCode(ins);
+            h = 31 * h + Integer.hashCode(value.getRegisterCount());
+            h = 31 * h + Objects.hashCode(value.getInstructions());
+            h = 31 * h + Objects.hashCode(value.getTryBlocks());
+            if (!compact) {
+                h = 31 * h + Objects.hashCode(debug_info);
+            }
+            this.hash = h;
         }
 
         @Override
@@ -177,7 +144,7 @@ public class DexCollector {
             return hash;
         }
 
-        private static TryBlockContainer[] toTriesArray(NavigableSet<TryBlock> tries) {
+        private static TryBlockContainer[] toTriesArray(IndexedSet<TryBlock> tries) {
             return Converter.transform(tries, TryBlockContainer::of, TryBlockContainer[]::new);
         }
 
@@ -204,8 +171,8 @@ public class DexCollector {
                     return null;
                 }
                 boolean empty = true;
-                for (var name : names) {
-                    if (name != null) {
+                for (int i = 0, n = names.size(); i < n; i++) {
+                    if (names.get(i) != null) {
                         empty = false;
                         break;
                     }
@@ -222,7 +189,8 @@ public class DexCollector {
                                             TypeId declaring_class, MethodDef value) {
             var impl = value.getImplementation();
             if (impl != null) {
-                impl = FixupRewriter.process(impl, strings, string_fix, raw_fix, debug);
+                impl = FixupRewriter.process(impl, strings,
+                        string_fix, raw_fix, debug, false);
             }
             var parameters = value.getParameters();
             var debug_info = (impl == null || !debug) ? null :
@@ -284,7 +252,7 @@ public class DexCollector {
         }
 
         private static FieldDefContainer[] toFieldsArray(
-                TypeId declaring_class, NavigableSet<FieldDef> fields) {
+                TypeId declaring_class, IndexedSet<FieldDef> fields) {
             return Converter.transform(fields,
                     value -> FieldDefContainer.of(declaring_class, value),
                     FieldDefContainer[]::new);
@@ -292,7 +260,7 @@ public class DexCollector {
 
         private static MethodDefContainer[] toMethodsArray(
                 StringIndexer strings, StringFix string_fix, RawFix raw_fix, boolean compact,
-                boolean debug, TypeId declaring_class, NavigableSet<MethodDef> methods) {
+                boolean debug, TypeId declaring_class, IndexedSet<MethodDef> methods) {
             return Converter.transform(methods,
                     value -> MethodDefContainer.of(strings, string_fix,
                             raw_fix, compact, debug, declaring_class, value),
@@ -333,10 +301,10 @@ public class DexCollector {
 
     public record AnnotationDirectory(
             TypeId declaring_class,
-            NavigableSet<Annotation> class_annotations,
-            NavigableMap<FieldId, NavigableSet<Annotation>> field_annotations,
-            NavigableMap<MethodId, NavigableSet<Annotation>> method_annotations,
-            NavigableMap<MethodId, List<NavigableSet<Annotation>>> parameter_annotations
+            IndexedSet<Annotation> class_annotations,
+            IndexedMap<FieldId, IndexedSet<Annotation>> field_annotations,
+            IndexedMap<MethodId, IndexedSet<Annotation>> method_annotations,
+            IndexedMap<MethodId, List<IndexedSet<Annotation>>> parameter_annotations
     ) {
         @Override
         public boolean equals(Object obj) {
@@ -348,17 +316,20 @@ public class DexCollector {
 
         @Override
         public int hashCode() {
-            return Objects.hash(declaring_class, class_annotations);
+            int h = 1;
+            h = 31 * h + Objects.hashCode(declaring_class);
+            h = 31 * h + Objects.hashCode(class_annotations);
+            return h;
         }
 
-        private static List<NavigableSet<Annotation>> toAnnotationsList(List<Parameter> parameters) {
+        private static List<IndexedSet<Annotation>> toAnnotationsList(List<Parameter> parameters) {
             var list = Converter.transformList(parameters, param -> {
                 var anno = param.getAnnotations();
                 return anno.isEmpty() ? null : anno;
             });
             boolean empty = true;
-            for (var tmp : list) {
-                if (tmp != null) {
+            for (int i = 0, n = list.size(); i < n; i++) {
+                if (list.get(i) != null) {
                     empty = false;
                     break;
                 }
@@ -368,29 +339,29 @@ public class DexCollector {
 
         private static void fill(
                 FieldDefContainer[] fields,
-                NavigableMap<FieldId, NavigableSet<Annotation>> field_annotations
+                IndexedMap<FieldId, IndexedSet<Annotation>> field_annotations
         ) {
             for (var field : fields) {
                 var annotations = field.value().getAnnotations();
                 if (!annotations.isEmpty()) {
-                    field_annotations.put(field.id(), annotations);
+                    field_annotations.append(field.id(), annotations);
                 }
             }
         }
 
         private static void fill(
                 MethodDefContainer[] methods,
-                NavigableMap<MethodId, NavigableSet<Annotation>> method_annotations,
-                NavigableMap<MethodId, List<NavigableSet<Annotation>>> parameter_annotations
+                IndexedMap<MethodId, IndexedSet<Annotation>> method_annotations,
+                IndexedMap<MethodId, List<IndexedSet<Annotation>>> parameter_annotations
         ) {
             for (var method : methods) {
                 var m_annotations = method.value().getAnnotations();
                 if (!m_annotations.isEmpty()) {
-                    method_annotations.put(method.id(), m_annotations);
+                    method_annotations.append(method.id(), m_annotations);
                 }
                 var p_annotations = toAnnotationsList(method.value().getParameters());
                 if (p_annotations != null) {
-                    parameter_annotations.put(method.id(), p_annotations);
+                    parameter_annotations.append(method.id(), p_annotations);
                 }
             }
         }
@@ -402,9 +373,12 @@ public class DexCollector {
                                              MethodDefContainer[] virtual_methods) {
             var class_annotations = value.getAnnotations();
             class_annotations = class_annotations.isEmpty() ? null : class_annotations;
-            var field_annotations = new TreeMap<FieldId, NavigableSet<Annotation>>();
-            var method_annotations = new TreeMap<MethodId, NavigableSet<Annotation>>();
-            var parameter_annotations = new TreeMap<MethodId, List<NavigableSet<Annotation>>>();
+            var field_annotations = new ArrayIndexedMap<FieldId, IndexedSet<Annotation>>(
+                    static_fields.length + instance_fields.length);
+            var method_annotations = new ArrayIndexedMap<MethodId, IndexedSet<Annotation>>(
+                    direct_methods.length + virtual_methods.length);
+            var parameter_annotations = new ArrayIndexedMap<MethodId, List<IndexedSet<Annotation>>>(
+                    direct_methods.length + virtual_methods.length);
             fill(static_fields, field_annotations);
             fill(instance_fields, field_annotations);
             fill(direct_methods, method_annotations, parameter_annotations);
@@ -415,25 +389,26 @@ public class DexCollector {
                     parameter_annotations.isEmpty() ? null : value.getType();
             if (type == null && class_annotations == null) return null;
             return new AnnotationDirectory(type, class_annotations,
-                    field_annotations, method_annotations, parameter_annotations);
+                    field_annotations.freeze(), method_annotations.freeze(),
+                    parameter_annotations.freeze());
         }
     }
 
-    public final NavigableSet<TypeId> types;
-    public final NavigableSet<ProtoId> protos;
-    public final NavigableSet<FieldId> fields;
-    public final NavigableSet<MethodId> methods;
-    public final NavigableSet<MethodHandleId> method_handles;
-    public final NavigableSet<CallSiteIdContainer> call_sites;
+    public final LinkedHashSet<TypeId> types;
+    public final LinkedHashSet<ProtoId> protos;
+    public final LinkedHashSet<FieldId> fields;
+    public final LinkedHashSet<MethodId> methods;
+    public final LinkedHashSet<MethodHandleId> method_handles;
+    public final LinkedHashMap<CallSiteId, Integer> call_sites;
 
-    public final Map<List<TypeId>, Integer> type_lists;
-    public final Map<EncodedArray, Integer> encoded_arrays;
-    public final Map<DebugInfo, Integer> debug_infos;
-    public final Map<CodeContainer, Integer> code_items;
-    public final Map<Annotation, Integer> annotations;
-    public final Map<NavigableSet<Annotation>, Integer> annotation_sets;
-    public final Map<List<NavigableSet<Annotation>>, Integer> annotation_set_lists;
-    public final Map<AnnotationDirectory, Integer> annotation_directories;
+    public final LinkedHashMap<List<TypeId>, Integer> type_lists;
+    public final LinkedHashMap<EncodedArray, Integer> encoded_arrays;
+    public final LinkedHashMap<DebugInfo, Integer> debug_infos;
+    public final LinkedHashMap<CodeContainer, Integer> code_items;
+    public final LinkedHashMap<Annotation, Integer> annotations;
+    public final LinkedHashMap<IndexedSet<Annotation>, Integer> annotation_sets;
+    public final LinkedHashMap<List<IndexedSet<Annotation>>, Integer> annotation_set_lists;
+    public final LinkedHashMap<AnnotationDirectory, Integer> annotation_directories;
 
     public final List<ClassDefContainer> class_defs;
 
@@ -452,12 +427,12 @@ public class DexCollector {
         this.compact = compact;
         this.debug = debug;
 
-        types = new TreeSet<>();
-        protos = new TreeSet<>();
-        fields = new TreeSet<>();
-        methods = new TreeSet<>();
-        method_handles = new TreeSet<>();
-        call_sites = new TreeSet<>();
+        types = new LinkedHashSet<>();
+        protos = new LinkedHashSet<>();
+        fields = new LinkedHashSet<>();
+        methods = new LinkedHashSet<>();
+        method_handles = new LinkedHashSet<>();
+        call_sites = new LinkedHashMap<>();
 
         type_lists = new LinkedHashMap<>();
         encoded_arrays = new LinkedHashMap<>();
@@ -484,7 +459,6 @@ public class DexCollector {
 
     public void addProto(ProtoId value) {
         if (protos.add(value)) {
-            value.computeShorty();
             addType(value.getReturnType());
             addTypeList(value.getParameterTypes());
         }
@@ -509,9 +483,9 @@ public class DexCollector {
     }
 
     public void addCallSite(CallSiteId value) {
-        var container = CallSiteIdContainer.of(value);
-        if (call_sites.add(container)) {
-            addEncodedArray(container.array());
+        int index = call_sites.size();
+        if (call_sites.putIfAbsent(value, IntegerPool.get(index)) == null) {
+            addEncodedArray(value.getEncodedArray());
         }
     }
 
@@ -547,7 +521,7 @@ public class DexCollector {
         }
     }
 
-    public void addAnnotationSet(NavigableSet<Annotation> value) {
+    public void addAnnotationSet(IndexedSet<Annotation> value) {
         if (annotation_sets.putIfAbsent(value, NO_OFFSET_I) == null) {
             for (var tmp : value) {
                 addAnnotation(tmp);
@@ -555,9 +529,10 @@ public class DexCollector {
         }
     }
 
-    public void addAnnotationSetList(List<NavigableSet<Annotation>> value) {
+    public void addAnnotationSetList(List<IndexedSet<Annotation>> value) {
         if (annotation_set_lists.putIfAbsent(value, NO_OFFSET_I) == null) {
-            for (var tmp : value) {
+            for (int i = 0, n = value.size(); i < n; i++) {
+                var tmp = value.get(i);
                 if (tmp != null) addAnnotationSet(tmp);
             }
         }
@@ -567,22 +542,22 @@ public class DexCollector {
         if (annotation_directories.putIfAbsent(value, NO_OFFSET_I) == null) {
             var class_annotations = value.class_annotations();
             if (class_annotations != null) addAnnotationSet(class_annotations);
-            for (var entry : value.field_annotations.entrySet()) {
-                addAnnotationSet(entry.getValue());
+            for (var entry : value.field_annotations) {
+                addAnnotationSet(entry.value());
             }
-            for (var entry : value.method_annotations.entrySet()) {
-                addAnnotationSet(entry.getValue());
+            for (var entry : value.method_annotations) {
+                addAnnotationSet(entry.value());
             }
-            for (var entry : value.parameter_annotations.entrySet()) {
-                addAnnotationSetList(entry.getValue());
+            for (var entry : value.parameter_annotations) {
+                addAnnotationSetList(entry.value());
             }
         }
     }
 
     public void addTypeList(List<TypeId> value) {
         if (type_lists.putIfAbsent(value, NO_OFFSET_I) == null) {
-            for (var tmp : value) {
-                addType(tmp);
+            for (int i = 0, n = value.size(); i < n; i++) {
+                addType(value.get(i));
             }
         }
     }
@@ -596,16 +571,18 @@ public class DexCollector {
     public void addDebugInfo(DebugInfo value) {
         assert debug;
         if (debug_infos.putIfAbsent(value, NO_OFFSET_I) == null) {
-            for (var tmp : value.items()) {
-                fillDebugItem(tmp);
+            var items = value.items();
+            for (int i = 0, n = items.size(); i < n; i++) {
+                fillDebugItem(items.get(i));
             }
         }
     }
 
     public void addCodeItem(CodeContainer value) {
         if (code_items.putIfAbsent(value, NO_OFFSET_I) == null) {
-            for (var tmp : value.value.getInstructions()) {
-                fillInstruction(tmp);
+            var instructions = value.value.getInstructions();
+            for (int i = 0, n = instructions.size(); i < n; i++) {
+                fillInstruction(instructions.get(i));
             }
             for (var tmp : value.value.getTryBlocks()) {
                 fillTryBlock(tmp);
@@ -619,8 +596,9 @@ public class DexCollector {
     }
 
     public void fillDex(Dex value) {
-        for (var tmp : value.getClasses()) {
-            addClassDef(tmp);
+        var classes = value.getClasses();
+        for (int i = 0, n = classes.size(); i < n; i++) {
+            addClassDef(classes.get(i));
         }
     }
 
@@ -633,7 +611,7 @@ public class DexCollector {
             case PROTO -> addProto((ProtoId) value);
             case CALLSITE -> addCallSite((CallSiteId) value);
             case METHOD_HANDLE -> addMethodHandle((MethodHandleId) value);
-            case STRING, RAW_INDEX -> { /* nop */ }
+            case STRING, CLASS_DEF, RAW_INDEX -> { /* nop */ }
         }
     }
 
@@ -651,8 +629,9 @@ public class DexCollector {
     }
 
     public void fillTryBlock(TryBlock value) {
-        for (var tmp : value.getHandlers()) {
-            fillExceptionHandler(tmp);
+        var handlers = value.getHandlers();
+        for (int i = 0, n = handlers.size(); i < n; i++) {
+            fillExceptionHandler(handlers.get(i));
         }
     }
 
@@ -675,8 +654,9 @@ public class DexCollector {
     }
 
     public void fillEncodedArray(EncodedArray value) {
-        for (var tmp : value.getValue()) {
-            fillEncodedValue(tmp);
+        var values = value.getValue();
+        for (int i = 0, n = values.size(); i < n; i++) {
+            fillEncodedValue(values.get(i));
         }
     }
 

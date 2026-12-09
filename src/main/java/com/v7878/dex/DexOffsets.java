@@ -11,8 +11,10 @@ public final class DexOffsets {
 
     public static int headerSize(DexVersion version) {
         return switch (version) {
+            case DEX007 -> M1_HEADER_SIZE;
             case DEX009 -> M3_HEADER_SIZE;
             case DEX013 -> M5_HEADER_SIZE;
+            case DEX012 -> M4_HEADER_SIZE;
             case CDEX001 -> COMPACT_HEADER_SIZE;
             case DEX041 -> DEXCONTAINER_HEADER_SIZE;
             default -> BASE_HEADER_SIZE;
@@ -82,7 +84,7 @@ public final class DexOffsets {
     public static final int DEBUG_INFO_OFFSETS_TABLE_OFFSET = 120;
     public static final int DEBUG_INFO_BASE_OFFSET = 124;
 
-    // m5 constants
+    // m5 constants (dex 013)
     public static final int M5_HEADER_SIZE = 0x7c;
     public static final int M5_STRING_COUNT_OFFSET = 0x30;
     public static final int M5_STRING_START_OFFSET = 0x34;
@@ -105,7 +107,30 @@ public final class DexOffsets {
     public static final int M5_STATIC_FIELD_DEF_ALIGNMENT = 8;
     public static final int M5_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
 
-    // m3 constants
+    // m4 constants (dex 012)
+    public static final int M4_HEADER_SIZE = 0x7c;
+    public static final int M4_STRING_COUNT_OFFSET = 0x30;
+    public static final int M4_STRING_START_OFFSET = 0x34;
+    public static final int M4_TYPE_COUNT_OFFSET = 0x3c;
+    public static final int M4_TYPE_START_OFFSET = 0x40;
+    public static final int M4_FIELD_COUNT_OFFSET = 0x44;
+    public static final int M4_FIELD_START_OFFSET = 0x48;
+    public static final int M4_METHOD_COUNT_OFFSET = 0x4c;
+    public static final int M4_METHOD_START_OFFSET = 0x50;
+    public static final int M4_CLASS_COUNT_OFFSET = 0x54;
+    public static final int M4_CLASS_START_OFFSET = 0x58;
+
+    // m4 dex element sizes
+    public static final int M4_STRING_ID_SIZE = 8;
+    public static final int M4_FIELD_ID_SIZE = 12;
+    public static final int M4_METHOD_ID_SIZE = 12;
+    public static final int M4_CLASS_DEF_SIZE = 36;
+
+    // m4 dex element alignments
+    public static final int M4_STATIC_FIELD_DEF_ALIGNMENT = 8;
+    public static final int M4_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
+
+    // m3+m2 constants (dex 009)
     public static final int M3_HEADER_SIZE = 0x5c;
     public static final int M3_STRING_COUNT_OFFSET = 0x30;
     public static final int M3_STRING_START_OFFSET = 0x34;
@@ -118,13 +143,32 @@ public final class DexOffsets {
     public static final int M3_CLASS_COUNT_OFFSET = 0x54;
     public static final int M3_CLASS_START_OFFSET = 0x58;
 
-    // m3 dex element sizes
+    // m3+m2 dex element sizes
     public static final int M3_STRING_ID_SIZE = 8;
     public static final int M3_FIELD_ID_SIZE = 12;
     public static final int M3_METHOD_ID_SIZE = 12;
     public static final int M3_CLASS_DEF_SIZE = 32;
 
-    // m3 dex element alignments
+    // m3+m2 dex element alignments
     public static final int M3_STATIC_FIELD_DEF_ALIGNMENT = 8;
     public static final int M3_INSTANCE_FIELD_DEF_ALIGNMENT = 4;
+
+    // m1 constants (dex 007)
+    public static final int M1_HEADER_SIZE = 0x5c;
+    public static final int M1_STRING_COUNT_OFFSET = 0x30;
+    public static final int M1_STRING_START_OFFSET = 0x34;
+    public static final int M1_TYPE_COUNT_OFFSET = 0x3c;
+    public static final int M1_TYPE_START_OFFSET = 0x40;
+    public static final int M1_FIELD_COUNT_OFFSET = 0x44;
+    public static final int M1_FIELD_START_OFFSET = 0x48;
+    public static final int M1_METHOD_COUNT_OFFSET = 0x4c;
+    public static final int M1_METHOD_START_OFFSET = 0x50;
+    public static final int M1_CLASS_COUNT_OFFSET = 0x54;
+    public static final int M1_CLASS_START_OFFSET = 0x58;
+
+    // m1 dex element sizes
+    public static final int M1_STRING_ID_SIZE = 8;
+    public static final int M1_FIELD_ID_SIZE = 12;
+    public static final int M1_METHOD_ID_SIZE = 12;
+    public static final int M1_CLASS_DEF_SIZE = 32;
 }

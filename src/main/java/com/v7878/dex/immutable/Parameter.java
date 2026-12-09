@@ -2,6 +2,7 @@ package com.v7878.dex.immutable;
 
 import static com.v7878.dex.util.CollectionUtils.toUnmodifiableList;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.Internal;
 import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.Converter;
@@ -9,26 +10,25 @@ import com.v7878.dex.util.MemberUtils;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.stream.StreamSupport;
 
 public final class Parameter implements Annotatable {
     private final TypeId type;
     private final String name;
-    private final NavigableSet<Annotation> annotations;
+    private final IndexedSet<Annotation> annotations;
 
-    private Parameter(TypeId type, String name, NavigableSet<Annotation> annotations) {
+    private Parameter(TypeId type, String name, IndexedSet<Annotation> annotations) {
         this.type = Objects.requireNonNull(type);
         if (type.isVoid()) {
             throw new IllegalArgumentException("Parameter type must not be void: " + type);
         }
         this.name = name; // may be null
-        this.annotations = Objects.requireNonNull(annotations);
+        this.annotations = Objects.requireNonNull(annotations).freeze();
     }
 
     @Internal
-    public static Parameter raw(TypeId type, String name, NavigableSet<Annotation> annotations) {
+    public static Parameter raw(TypeId type, String name, IndexedSet<Annotation> annotations) {
         return new Parameter(type, name, annotations);
     }
 
@@ -40,7 +40,7 @@ public final class Parameter implements Annotatable {
     }
 
     public static Parameter of(TypeId type, String name) {
-        return new Parameter(type, name, Collections.emptyNavigableSet());
+        return new Parameter(type, name, IndexedSet.empty());
     }
 
     public static Parameter of(TypeId type) {
@@ -77,14 +77,17 @@ public final class Parameter implements Annotatable {
     }
 
     @Override
-    public NavigableSet<Annotation> getAnnotations() {
+    public IndexedSet<Annotation> getAnnotations() {
         return annotations;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(getName(), getType(),
-                CollectionUtils.setHashCode(getAnnotations()));
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getName());
+        h = 31 * h + Objects.hashCode(getType());
+        h = 31 * h + Objects.hashCode(getAnnotations());
+        return h;
     }
 
     /**

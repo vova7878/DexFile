@@ -1,7 +1,5 @@
 package com.v7878.dex.raw;
 
-import static com.v7878.dex.DexConstants.ACC_OPTIMIZED;
-import static com.v7878.dex.DexConstants.ACC_VERIFIED;
 import static com.v7878.dex.DexConstants.DBG_ADVANCE_LINE;
 import static com.v7878.dex.DexConstants.DBG_ADVANCE_PC;
 import static com.v7878.dex.DexConstants.DBG_END_LOCAL;
@@ -45,8 +43,6 @@ import static com.v7878.dex.DexOffsets.ANNOTATION_DIRECTORY_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.ANNOTATION_SET_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.ANNOTATION_SET_LIST_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.CALL_SITE_ID_SIZE;
-import static com.v7878.dex.DexOffsets.CHECKSUM_DATA_START_OFFSET;
-import static com.v7878.dex.DexOffsets.CHECKSUM_OFFSET;
 import static com.v7878.dex.DexOffsets.CLASS_DEF_SIZE;
 import static com.v7878.dex.DexOffsets.CODE_ITEM_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.COMPACT_CODE_ITEM_ALIGNMENT;
@@ -59,16 +55,12 @@ import static com.v7878.dex.DexOffsets.MAP_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.METHOD_HANDLE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.METHOD_ID_SIZE;
 import static com.v7878.dex.DexOffsets.PROTO_ID_SIZE;
-import static com.v7878.dex.DexOffsets.SIGNATURE_DATA_START_OFFSET;
-import static com.v7878.dex.DexOffsets.SIGNATURE_OFFSET;
 import static com.v7878.dex.DexOffsets.STRING_ID_SIZE;
 import static com.v7878.dex.DexOffsets.TRY_ITEM_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.TRY_ITEM_SIZE;
 import static com.v7878.dex.DexOffsets.TYPE_ID_SIZE;
 import static com.v7878.dex.DexOffsets.TYPE_LIST_ALIGNMENT;
 import static com.v7878.dex.DexOffsets.headerSize;
-import static com.v7878.dex.DexVersion.DEX009;
-import static com.v7878.dex.DexVersion.DEX013;
 import static com.v7878.dex.raw.CompactDexConstants.kDebugElementsPerIndex;
 import static com.v7878.dex.raw.CompactDexConstants.kFlagPreHeaderInsSize;
 import static com.v7878.dex.raw.CompactDexConstants.kFlagPreHeaderInsnsSize;
@@ -85,6 +77,7 @@ import static com.v7878.dex.raw.DexCollector.ClassDefContainer;
 import static com.v7878.dex.raw.DexCollector.StringIndexer;
 import static com.v7878.dex.util.MathUtils.roundUp;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.DexVersion;
 import com.v7878.dex.Opcodes;
 import com.v7878.dex.WriteOptions;
@@ -131,7 +124,6 @@ import com.v7878.dex.io.RandomIO;
 import com.v7878.dex.io.RandomOutput;
 import com.v7878.dex.io.ValueCoder;
 import com.v7878.dex.raw.DexCollector.AnnotationDirectory;
-import com.v7878.dex.raw.DexCollector.CallSiteIdContainer;
 import com.v7878.dex.raw.DexCollector.CodeContainer;
 import com.v7878.dex.raw.DexCollector.FieldDefContainer;
 import com.v7878.dex.raw.DexCollector.MethodDefContainer;
@@ -140,23 +132,14 @@ import com.v7878.dex.raw.SharedData.StringPosition;
 import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.EmptyArrays;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-import java.util.zip.Adler32;
 
-public class DexWriter implements StringIndexer {
+public class DexWriter implements StringIndexer, InstructionContext {
     private static class FileMap {
         public int header_size;
 
@@ -232,22 +215,22 @@ public class DexWriter implements StringIndexer {
 
     private final SharedData shared_data;
 
-    private final StringPosition[] strings;
-    private final TypeId[] types;
-    private final ProtoId[] protos;
-    private final FieldId[] fields;
-    private final MethodId[] methods;
-    private final CallSiteIdContainer[] call_sites;
-    private final MethodHandleId[] method_handles;
+    private final LinkedHashMap<String, Integer> string_index;
+    private final LinkedHashMap<TypeId, Integer> type_index;
+    private final LinkedHashMap<ProtoId, Integer> proto_index;
+    private final LinkedHashMap<FieldId, Integer> field_index;
+    private final LinkedHashMap<MethodId, Integer> method_index;
+    private final LinkedHashMap<CallSiteId, Integer> call_site_index;
+    private final LinkedHashMap<MethodHandleId, Integer> method_handle_index;
 
-    private final Map<List<TypeId>, Integer> type_lists;
-    private final Map<EncodedArray, Integer> encoded_arrays;
-    private final Map<DebugInfo, Integer> debug_infos;
-    private final Map<CodeContainer, Integer> code_items;
-    private final Map<Annotation, Integer> annotations;
-    private final Map<NavigableSet<Annotation>, Integer> annotation_sets;
-    private final Map<List<NavigableSet<Annotation>>, Integer> annotation_set_lists;
-    private final Map<AnnotationDirectory, Integer> annotation_directories;
+    private final LinkedHashMap<List<TypeId>, Integer> type_lists;
+    private final LinkedHashMap<EncodedArray, Integer> encoded_arrays;
+    private final LinkedHashMap<DebugInfo, Integer> debug_infos;
+    private final LinkedHashMap<CodeContainer, Integer> code_items;
+    private final LinkedHashMap<Annotation, Integer> annotations;
+    private final LinkedHashMap<IndexedSet<Annotation>, Integer> annotation_sets;
+    private final LinkedHashMap<List<IndexedSet<Annotation>>, Integer> annotation_set_lists;
+    private final LinkedHashMap<AnnotationDirectory, Integer> annotation_directories;
 
     private final ClassDefContainer[] class_defs;
 
@@ -264,51 +247,6 @@ public class DexWriter implements StringIndexer {
         }
     }
 
-    private static void add(TypeId type, Map<TypeId, ClassDefContainer> map,
-                            Set<TypeId> queue, List<ClassDefContainer> out) {
-        if (!queue.add(type)) {
-            throw new IllegalStateException("Cycle: " + Stream.concat(queue.stream(), Stream.of(type))
-                    .map(Object::toString).collect(Collectors.joining(" -> ", "[", "]")));
-        }
-        var container = map.remove(type);
-        if (container != null) {
-            var def = container.value;
-            if (def.getSuperclass() != null) {
-                add(def.getSuperclass(), map, queue, out);
-            }
-            for (TypeId tmp : def.getInterfaces()) {
-                add(tmp, map, queue, out);
-            }
-            out.add(container);
-        }
-        queue.remove(type);
-    }
-
-    /**
-     * "The classes must be ordered such that a given class's superclass and
-     * implemented interfaces appear in the list earlier than the referring class".
-     */
-    private static ClassDefContainer[] sort(List<ClassDefContainer> class_defs) {
-        Map<TypeId, ClassDefContainer> map = new HashMap<>();
-        for (var container : class_defs) {
-            var type = container.value.getType();
-            if (map.putIfAbsent(type, container) != null) {
-                throw new IllegalStateException(
-                        "Duplicated class: " + type.getDescriptor());
-            }
-        }
-
-        var queue = new LinkedHashSet<TypeId>();
-        var out = new ArrayList<ClassDefContainer>(class_defs.size());
-
-        for (var container : class_defs) {
-            add(container.value.getType(), map, queue, out);
-        }
-
-        assert out.size() == class_defs.size();
-        return out.toArray(EmptyArrays.CLASS_DEF_CONTAINER);
-    }
-
     public DexWriter(WriteOptions options, SharedData shared_data,
                      RandomIO io, Dex dexfile, boolean primary) {
         assert io.position() == 0;
@@ -318,8 +256,7 @@ public class DexWriter implements StringIndexer {
         this.shared_data = shared_data;
 
         var version = version();
-        if (version == DEX013 || version == DEX009) {
-            // TODO
+        if (version.isMilestone()) {
             throw new IllegalArgumentException("Unsupported dex version: " + version);
         }
 
@@ -348,22 +285,23 @@ public class DexWriter implements StringIndexer {
         scollector.fillDex(dexfile);
 
         // The number of strings is limited to 32 bits, so no checks are needed.
-        strings = scollector.strings.toArray(EmptyArrays.STRING);
+        string_index = CollectionUtils.sortedIndexMap(
+                scollector.strings, EmptyArrays.STRING, value -> value.value);
 
         var collector = new DexCollector(this, options.getStringFix(),
                 options.getRawFix(), isCompact(), options.hasDebugInfo());
         collector.fillDex(dexfile);
 
-        types = collector.types.toArray(EmptyArrays.TYPE_ID);
-        checkSizeLimit(types.length, "type");
-        protos = collector.protos.toArray(EmptyArrays.PROTO_ID);
-        checkSizeLimit(protos.length, "proto");
-        fields = collector.fields.toArray(EmptyArrays.FIELD_ID);
-        methods = collector.methods.toArray(EmptyArrays.METHOD_ID);
+        type_index = CollectionUtils.sortedIndexMap(collector.types, EmptyArrays.TYPE_ID);
+        checkSizeLimit(type_index.size(), "type");
+        proto_index = CollectionUtils.sortedIndexMap(collector.protos, EmptyArrays.PROTO_ID);
+        checkSizeLimit(proto_index.size(), "proto");
+        field_index = CollectionUtils.sortedIndexMap(collector.fields, EmptyArrays.FIELD_ID);
+        method_index = CollectionUtils.sortedIndexMap(collector.methods, EmptyArrays.METHOD_ID);
         if (!options.hasExpandedInstructions()) {
             // Only dex036 can have more than 65535 elements in these sections
-            checkSizeLimit(fields.length, "field");
-            checkSizeLimit(methods.length, "method");
+            checkSizeLimit(field_index.size(), "field");
+            checkSizeLimit(method_index.size(), "method");
         }
         // Technically, the callsite and methodhandle sections are
         // not limited from above in the number of elements.
@@ -380,13 +318,16 @@ public class DexWriter implements StringIndexer {
         // which can have state. The reason for allowing them for
         // methodhandles is unclear: they have no state, so this is
         // probably a surplus of the format reserved for the future.
-        call_sites = collector.call_sites.toArray(EmptyArrays.CALLSITE_ID_CONTAINER);
-        checkSizeLimit(call_sites.length, "callsite");
-        method_handles = collector.method_handles.toArray(EmptyArrays.METHOD_HANDLE_ID);
-        checkSizeLimit(method_handles.length, "method handle");
+        call_site_index = collector.call_sites;
+        checkSizeLimit(call_site_index.size(), "callsite");
+        method_handle_index = CollectionUtils.sortedIndexMap(
+                collector.method_handles, EmptyArrays.METHOD_HANDLE_ID);
+        checkSizeLimit(method_handle_index.size(), "method handle");
 
-        class_defs = options.isClassSorting() ? sort(collector.class_defs) :
-                collector.class_defs.toArray(EmptyArrays.CLASS_DEF_CONTAINER);
+        class_defs = options.isClassSorting()
+                ? WriterUtils.sort(collector.class_defs, def -> def.value)
+                .toArray(EmptyArrays.CLASS_DEF_CONTAINER)
+                : collector.class_defs.toArray(EmptyArrays.CLASS_DEF_CONTAINER);
 
         type_lists = collector.type_lists;
         encoded_arrays = collector.encoded_arrays;
@@ -404,7 +345,7 @@ public class DexWriter implements StringIndexer {
             hiddenapi_flags = null;
         }
 
-        compact_debug_info = isCompact() ? new CompactData(new int[methods.length]) : null;
+        compact_debug_info = isCompact() ? new CompactData(new int[method_index.size()]) : null;
     }
 
     public void writePreContent() {
@@ -484,23 +425,23 @@ public class DexWriter implements StringIndexer {
         offset = roundUp(offset, MAIN_SECTION_ALIGNMENT);
 
         map.string_ids_off = offset;
-        map.string_ids_size = strings.length;
+        map.string_ids_size = string_index.size();
         offset += map.string_ids_size * STRING_ID_SIZE;
 
         map.type_ids_off = offset;
-        map.type_ids_size = types.length;
+        map.type_ids_size = type_index.size();
         offset += map.type_ids_size * TYPE_ID_SIZE;
 
         map.proto_ids_off = offset;
-        map.proto_ids_size = protos.length;
+        map.proto_ids_size = proto_index.size();
         offset += map.proto_ids_size * PROTO_ID_SIZE;
 
         map.field_ids_off = offset;
-        map.field_ids_size = fields.length;
+        map.field_ids_size = field_index.size();
         offset += map.field_ids_size * FIELD_ID_SIZE;
 
         map.method_ids_off = offset;
-        map.method_ids_size = methods.length;
+        map.method_ids_size = method_index.size();
         offset += map.method_ids_size * METHOD_ID_SIZE;
 
         map.class_defs_off = offset;
@@ -508,11 +449,11 @@ public class DexWriter implements StringIndexer {
         offset += map.class_defs_size * CLASS_DEF_SIZE;
 
         map.call_site_ids_off = offset;
-        map.call_site_ids_size = call_sites.length;
+        map.call_site_ids_size = call_site_index.size();
         offset += map.call_site_ids_size * CALL_SITE_ID_SIZE;
 
         map.method_handles_off = offset;
-        map.method_handles_size = method_handles.length;
+        map.method_handles_size = method_handle_index.size();
         offset += map.method_handles_size * METHOD_HANDLE_ID_SIZE;
 
         offset = roundUp(offset, DATA_SECTION_ALIGNMENT);
@@ -547,37 +488,19 @@ public class DexWriter implements StringIndexer {
     }
 
     public void writeChecksums() {
-        main_buffer.position(map.header_off + SIGNATURE_OFFSET);
-        MessageDigest md;
-        try {
-            md = MessageDigest.getInstance("SHA-1");
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("Unable to find SHA-1 MessageDigest", e);
-        }
-        byte[] signature = md.digest(main_buffer
-                .duplicateAt(map.header_off + SIGNATURE_DATA_START_OFFSET)
-                .readByteArray(map.file_size - SIGNATURE_DATA_START_OFFSET));
-        main_buffer.writeByteArray(signature);
-
-        main_buffer.position(map.header_off + CHECKSUM_OFFSET);
-        Adler32 adler = new Adler32();
-        int adler_length = map.file_size - CHECKSUM_DATA_START_OFFSET;
-        adler.update(main_buffer
-                .duplicateAt(map.header_off + CHECKSUM_DATA_START_OFFSET)
-                .readByteArray(adler_length), 0, adler_length);
-        main_buffer.writeInt((int) adler.getValue());
+        WriterUtils.writeChecksums((ByteArrayIO) main_buffer,
+                map.header_off, map.file_size);
     }
 
     @Override
     public int getStringCount() {
-        return strings.length;
+        return string_index.size();
     }
 
     @Override
     public int getStringIndex(String value) {
-        int out = CollectionUtils.binarySearch(strings, value,
-                (c, v) -> c.value.compareTo(v));
-        if (out < 0) {
+        Integer out = string_index.get(value);
+        if (out == null) {
             throw new IllegalArgumentException(
                     "Unable to find string \"" + value + "\"");
         }
@@ -585,8 +508,8 @@ public class DexWriter implements StringIndexer {
     }
 
     public int getTypeIndex(TypeId value) {
-        int out = CollectionUtils.binarySearch(types, value);
-        if (out < 0) {
+        Integer out = type_index.get(value);
+        if (out == null) {
             throw new IllegalArgumentException(
                     "Unable to find type \"" + value + "\"");
         }
@@ -594,8 +517,8 @@ public class DexWriter implements StringIndexer {
     }
 
     public int getProtoIndex(ProtoId value) {
-        int out = CollectionUtils.binarySearch(protos, value);
-        if (out < 0) {
+        Integer out = proto_index.get(value);
+        if (out == null) {
             throw new IllegalArgumentException(
                     "Unable to find proto \"" + value + "\"");
         }
@@ -603,8 +526,8 @@ public class DexWriter implements StringIndexer {
     }
 
     public int getFieldIndex(FieldId value) {
-        int out = CollectionUtils.binarySearch(fields, value);
-        if (out < 0) {
+        Integer out = field_index.get(value);
+        if (out == null) {
             throw new IllegalArgumentException(
                     "Unable to find field \"" + value + "\"");
         }
@@ -612,8 +535,8 @@ public class DexWriter implements StringIndexer {
     }
 
     public int getMethodIndex(MethodId value) {
-        int out = CollectionUtils.binarySearch(methods, value);
-        if (out < 0) {
+        Integer out = method_index.get(value);
+        if (out == null) {
             throw new IllegalArgumentException(
                     "Unable to find method \"" + value + "\"");
         }
@@ -634,9 +557,8 @@ public class DexWriter implements StringIndexer {
     }
 
     public int getCallSiteIndex(CallSiteId value) {
-        int out = CollectionUtils.binarySearch(call_sites, value,
-                (c, v) -> c.value().compareTo(v));
-        if (out < 0) {
+        Integer out = call_site_index.get(value);
+        if (out == null) {
             throw new IllegalArgumentException(
                     "Unable to find call site \"" + value + "\"");
         }
@@ -644,8 +566,8 @@ public class DexWriter implements StringIndexer {
     }
 
     public int getMethodHandleIndex(MethodHandleId value) {
-        int out = CollectionUtils.binarySearch(method_handles, value);
-        if (out < 0) {
+        Integer out = method_handle_index.get(value);
+        if (out == null) {
             throw new IllegalArgumentException(
                     "Unable to find method handle \"" + value + "\"");
         }
@@ -702,7 +624,7 @@ public class DexWriter implements StringIndexer {
         return out;
     }
 
-    public int getAnnotationSetOffset(NavigableSet<Annotation> value) {
+    public int getAnnotationSetOffset(IndexedSet<Annotation> value) {
         Integer out = annotation_sets.get(value);
         if (out == null) {
             throw new IllegalArgumentException(
@@ -712,7 +634,7 @@ public class DexWriter implements StringIndexer {
         return out;
     }
 
-    public int getAnnotationSetListOffset(List<NavigableSet<Annotation>> value) {
+    public int getAnnotationSetListOffset(List<IndexedSet<Annotation>> value) {
         Integer out = annotation_set_lists.get(value);
         if (out == null) {
             throw new IllegalArgumentException(
@@ -981,8 +903,9 @@ public class DexWriter implements StringIndexer {
 
     public void writeStringSection() {
         main_buffer.position(map.string_ids_off);
-        for (var value : strings) {
-            writeString(value);
+        var strings = shared_data.strings;
+        for (var name : string_index.keySet()) {
+            writeString(strings.get(name));
         }
     }
 
@@ -1007,7 +930,7 @@ public class DexWriter implements StringIndexer {
 
     public void writeTypeSection() {
         main_buffer.position(map.type_ids_off);
-        for (var value : types) {
+        for (var value : type_index.keySet()) {
             writeType(value);
         }
     }
@@ -1020,7 +943,7 @@ public class DexWriter implements StringIndexer {
 
     public void writeFieldSection() {
         main_buffer.position(map.field_ids_off);
-        for (var value : fields) {
+        for (var value : field_index.keySet()) {
             writeField(value);
         }
     }
@@ -1035,7 +958,7 @@ public class DexWriter implements StringIndexer {
 
     public void writeProtoSection() {
         main_buffer.position(map.proto_ids_off);
-        for (var value : protos) {
+        for (var value : proto_index.keySet()) {
             writeProto(value);
         }
     }
@@ -1048,18 +971,18 @@ public class DexWriter implements StringIndexer {
 
     public void writeMethodSection() {
         main_buffer.position(map.method_ids_off);
-        for (var value : methods) {
+        for (var value : method_index.keySet()) {
             writeMethod(value);
         }
     }
 
-    public void writeCallSite(CallSiteIdContainer value) {
-        main_buffer.writeInt(getEncodedArrayOffset(value.array()));
+    public void writeCallSite(CallSiteId value) {
+        main_buffer.writeInt(getEncodedArrayOffset(value.getEncodedArray()));
     }
 
     public void writeCallSiteSection() {
         main_buffer.position(map.call_site_ids_off);
-        for (var value : call_sites) {
+        for (var value : call_site_index.keySet()) {
             writeCallSite(value);
         }
     }
@@ -1084,7 +1007,7 @@ public class DexWriter implements StringIndexer {
 
     public void writeMethodHandleSection() {
         main_buffer.position(map.method_handles_off);
-        for (var value : method_handles) {
+        for (var value : method_handle_index.keySet()) {
             writeMethodHandle(value);
         }
     }
@@ -1164,20 +1087,8 @@ public class DexWriter implements StringIndexer {
         }
     }
 
-    /**
-     * ACC_VERIFIED and ACC_OPTIMIZED are ODEX-only markers: ART rejects
-     * class_def flags outside kAccJavaFlagsMask, so they are written only
-     * for a Dalvik target with odex instructions.
-     */
     private void checkOdexClassFlags(TypeId type, int access_flags) {
-        int odex_flags = access_flags & (ACC_VERIFIED | ACC_OPTIMIZED);
-        if (odex_flags == 0 || (options.isTargetForDalvik() && options.hasOdexInstructions())) {
-            return;
-        }
-        throw new IllegalStateException(String.format(
-                "Class %s has odex access flags 0x%08X,"
-                        + " expected a Dalvik target with odex instructions",
-                type.getDescriptor(), odex_flags));
+        WriterUtils.checkOdexClassFlags(options, type, access_flags);
     }
 
     public void writeClassDef(ClassDefContainer def) {
@@ -1327,12 +1238,12 @@ public class DexWriter implements StringIndexer {
         out.writeByte(DBG_END_SEQUENCE);
     }
 
-    public void writeDebugInfo(Map.Entry<DebugInfo, Integer> entry) {
+    public void writeDebugInfo(Map.Entry<DebugInfo, Integer> entry, ByteArrayIO dbg_sequence) {
         var value = entry.getKey();
         int start = data_buffer.position();
 
+        dbg_sequence.reset();
         int[] line_start = {1};
-        ByteArrayIO dbg_sequence = new ByteArrayIO();
         writeDebugItemArray(dbg_sequence, value.items(), line_start);
         dbg_sequence.position(0);
 
@@ -1356,23 +1267,18 @@ public class DexWriter implements StringIndexer {
         if (size != 0) {
             map.debug_info_items_off = data_buffer.position();
             map.debug_info_items_size = size;
-        }
-        for (var tmp : debug_infos.entrySet()) {
-            writeDebugInfo(tmp);
+            var dbg_sequence = new ByteArrayIO();
+            for (var tmp : debug_infos.entrySet()) {
+                writeDebugInfo(tmp, dbg_sequence);
+            }
         }
         if (!isCompact()) {
             fixDebugInfoOffsets();
         }
     }
 
-    private int countCodeUnits(List<Instruction> insns) {
-        boolean has_payloads = false;
-        int out = 0;
-        for (var tmp : insns) {
-            out += tmp.getUnitCount();
-            has_payloads = has_payloads || tmp.getOpcode().isPayload();
-        }
-        return has_payloads ? ~out : out;
+    private static int countCodeUnits(List<Instruction> insns) {
+        return WriterUtils.countCodeUnits(insns);
     }
 
     private int writePreHeader(int registers_size, int ins_size,
@@ -1462,11 +1368,7 @@ public class DexWriter implements StringIndexer {
     }
 
     private static void checkCodeItemUShort(String field, int value) {
-        if (value < 0 || value > 0xFFFF) {
-            throw new IllegalStateException("Unable to write code item "
-                    + field + " " + value
-                    + ": value does not fit into unsigned short");
-        }
+        WriterUtils.checkCodeItemUShort(field, value);
     }
 
     public void writeCodeItem(Map.Entry<CodeContainer, Integer> entry) {
@@ -1637,7 +1539,7 @@ public class DexWriter implements StringIndexer {
         }
     }
 
-    public void writeAnnotationSet(Map.Entry<NavigableSet<Annotation>, Integer> entry) {
+    public void writeAnnotationSet(Map.Entry<IndexedSet<Annotation>, Integer> entry) {
         var value = entry.getKey();
         data_buffer.alignPosition(ANNOTATION_SET_ALIGNMENT);
         int start = data_buffer.position();
@@ -1660,7 +1562,7 @@ public class DexWriter implements StringIndexer {
         }
     }
 
-    public void writeAnnotationSetList(Map.Entry<List<NavigableSet<Annotation>>, Integer> entry) {
+    public void writeAnnotationSetList(Map.Entry<List<IndexedSet<Annotation>>, Integer> entry) {
         var value = entry.getKey();
         data_buffer.alignPosition(ANNOTATION_SET_LIST_ALIGNMENT);
         int start = data_buffer.position();
@@ -1697,19 +1599,19 @@ public class DexWriter implements StringIndexer {
         data_buffer.writeInt(value.method_annotations().size());
         data_buffer.writeInt(value.parameter_annotations().size());
 
-        for (var tmp : value.field_annotations().entrySet()) {
-            data_buffer.writeInt(getFieldIndex(tmp.getKey()));
-            data_buffer.writeInt(getAnnotationSetOffset(tmp.getValue()));
+        for (var tmp : value.field_annotations()) {
+            data_buffer.writeInt(getFieldIndex(tmp.key()));
+            data_buffer.writeInt(getAnnotationSetOffset(tmp.value()));
         }
 
-        for (var tmp : value.method_annotations().entrySet()) {
-            data_buffer.writeInt(getMethodIndex(tmp.getKey()));
-            data_buffer.writeInt(getAnnotationSetOffset(tmp.getValue()));
+        for (var tmp : value.method_annotations()) {
+            data_buffer.writeInt(getMethodIndex(tmp.key()));
+            data_buffer.writeInt(getAnnotationSetOffset(tmp.value()));
         }
 
-        for (var tmp : value.parameter_annotations().entrySet()) {
-            data_buffer.writeInt(getMethodIndex(tmp.getKey()));
-            data_buffer.writeInt(getAnnotationSetListOffset(tmp.getValue()));
+        for (var tmp : value.parameter_annotations()) {
+            data_buffer.writeInt(getMethodIndex(tmp.key()));
+            data_buffer.writeInt(getAnnotationSetListOffset(tmp.value()));
         }
 
         entry.setValue(start);

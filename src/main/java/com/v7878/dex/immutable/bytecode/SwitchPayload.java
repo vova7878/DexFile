@@ -6,6 +6,7 @@ import static com.v7878.dex.Format.PackedSwitchPayload;
 import static com.v7878.dex.Format.SparseSwitchPayload;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.Internal;
 import com.v7878.dex.Opcode;
 import com.v7878.dex.immutable.bytecode.iface.SwitchPayloadInstruction;
@@ -13,22 +14,21 @@ import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.MemberUtils;
 import com.v7878.dex.util.Preconditions;
 
-import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
 public final class SwitchPayload extends Instruction implements SwitchPayloadInstruction {
-    private final NavigableSet<SwitchElement> elements;
+    private final IndexedSet<SwitchElement> elements;
 
-    private SwitchPayload(Opcode opcode, NavigableSet<SwitchElement> elements) {
+    private SwitchPayload(Opcode opcode, IndexedSet<SwitchElement> elements) {
         super(Preconditions.checkFormat(opcode, "SwitchPayload",
                 PackedSwitchPayload, SparseSwitchPayload,
                 MPackedSwitchPayload, MSparseSwitchPayload));
-        this.elements = Objects.requireNonNull(elements);
+        this.elements = Objects.requireNonNull(elements).freeze();
     }
 
     @Internal
-    public static SwitchPayload raw(Opcode opcode, NavigableSet<SwitchElement> elements) {
+    public static SwitchPayload raw(Opcode opcode, IndexedSet<SwitchElement> elements) {
         return new SwitchPayload(opcode, elements);
     }
 
@@ -40,6 +40,7 @@ public final class SwitchPayload extends Instruction implements SwitchPayloadIns
                 PackedSwitchPayload, SparseSwitchPayload,
                 MPackedSwitchPayload, MSparseSwitchPayload);
         var result = MemberUtils.toSwitchElementSet(elements);
+        // TODO: check branch offset for milestone payloads
         return new SwitchPayload(opcode, switch (opcode.format()) {
             case MPackedSwitchPayload, PackedSwitchPayload ->
                     Preconditions.checkSequentialOrderedKeys(result);
@@ -49,26 +50,22 @@ public final class SwitchPayload extends Instruction implements SwitchPayloadIns
     }
 
     @Override
-    public NavigableSet<SwitchElement> getSwitchElements() {
+    public IndexedSet<SwitchElement> getSwitchElements() {
         return elements;
     }
 
     @Override
     public int getUnitCount() {
         var size = getSwitchElements().size();
-        return switch (getOpcode().format()) {
-            case MPackedSwitchPayload -> Preconditions.getLegacyPackedSwitchPayloadUnitCount(size);
-            case PackedSwitchPayload -> Preconditions.getPackedSwitchPayloadUnitCount(size);
-            case MSparseSwitchPayload -> Preconditions.getLegacySparseSwitchPayloadUnitCount(size);
-            case SparseSwitchPayload -> Preconditions.getSparseSwitchPayloadUnitCount(size);
-            default -> throw shouldNotReachHere();
-        };
+        return Preconditions.getSwitchPayloadUnitCount(getOpcode(), size);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(getOpcode(),
-                CollectionUtils.setHashCode(getSwitchElements()));
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getOpcode());
+        h = 31 * h + Objects.hashCode(getSwitchElements());
+        return h;
     }
 
     @Override

@@ -5,6 +5,8 @@ import static com.v7878.dex.Opcode.MOVE_RESULT;
 import static com.v7878.dex.Opcode.MOVE_RESULT_OBJECT;
 import static com.v7878.dex.Opcode.MOVE_RESULT_WIDE;
 
+import com.v7878.collections.ArrayIndexedSet;
+import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntSet;
 import com.v7878.dex.Opcode;
 import com.v7878.dex.immutable.ProtoId;
@@ -14,11 +16,8 @@ import com.v7878.dex.immutable.bytecode.iface.PayloadInstruction;
 import com.v7878.dex.util.CollectionUtils;
 import com.v7878.dex.util.Formatter;
 
-import java.util.Collections;
-import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.StringJoiner;
-import java.util.TreeSet;
 
 /**
  * A single instruction position in the analyzed method: the register
@@ -93,7 +92,11 @@ public final class Position {
 
         @Override
         public int hashCode() {
-            return Objects.hash(address, exception, fallthrough);
+            int h = 1;
+            h = 31 * h + Integer.hashCode(address);
+            h = 31 * h + Objects.hashCode(exception);
+            h = 31 * h + Boolean.hashCode(fallthrough);
+            return h;
         }
     }
 
@@ -115,9 +118,9 @@ public final class Position {
 
     // TODO?: direct field access is ugly; the field
     //  is package-private, but avoiding it is preferable
-    final NavigableSet<Transition> predecessors;
+    final ArrayIndexedSet<Transition> predecessors;
 
-    final NavigableSet<Transition> successors;
+    final ArrayIndexedSet<Transition> successors;
 
     private final IntSet inputs;
 
@@ -132,8 +135,8 @@ public final class Position {
         this.register_count = register_count;
         this.before = new RegisterLine(register_count);
         this.after = new RegisterLine(register_count);
-        this.predecessors = new TreeSet<>();
-        this.successors = new TreeSet<>();
+        this.predecessors = new ArrayIndexedSet<>();
+        this.successors = new ArrayIndexedSet<>();
         this.inputs = new IntSet();
         this.outputs = new IntSet();
     }
@@ -163,6 +166,8 @@ public final class Position {
         assert !isAlwaysThrowing() || opcode.canThrow();
         inputs.freeze();
         outputs.freeze();
+        predecessors.freeze();
+        successors.freeze();
     }
 
     @SuppressWarnings("unchecked")
@@ -246,12 +251,12 @@ public final class Position {
         return address + instruction.getUnitCount();
     }
 
-    public NavigableSet<Transition> predecessors() {
-        return Collections.unmodifiableNavigableSet(predecessors);
+    public IndexedSet<Transition> predecessors() {
+        return predecessors;
     }
 
-    public NavigableSet<Transition> successors() {
-        return Collections.unmodifiableNavigableSet(successors);
+    public IndexedSet<Transition> successors() {
+        return successors;
     }
 
     public IntSet inputs() {

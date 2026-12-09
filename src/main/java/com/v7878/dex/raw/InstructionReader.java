@@ -27,7 +27,9 @@ import com.v7878.dex.immutable.bytecode.InstructionNrcc;
 import com.v7878.dex.immutable.bytecode.InstructionNv4c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5cc;
+import com.v7878.dex.immutable.bytecode.InstructionNv5x;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0c;
+import com.v7878.dex.immutable.bytecode.InstructionRaw0tt;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0x;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
 import com.v7878.dex.immutable.bytecode.SwitchPayload;
@@ -77,6 +79,7 @@ public class InstructionReader {
             case Format22t -> read_22t(opcode, in, arg);
             case Format22x -> read_22x(opcode, in, arg);
             case Format23x -> read_23x(opcode, in, arg);
+            case Format25x -> read_25x(opcode, in, arg);
             case Format30t -> read_30t(opcode, in, arg);
             case Format31c -> read_31c(opcode, in, reader, arg);
             case Format31i -> read_31i(opcode, in, arg);
@@ -97,9 +100,11 @@ public class InstructionReader {
             case SparseSwitchPayload -> read_sparse_switch_payload(opcode, in);
             case MPackedSwitchPayload -> read_m_packed_switch_payload(opcode, in);
             case MSparseSwitchPayload -> read_m_sparse_switch_payload(opcode, in);
-            case FormatRaw10x, FormatRaw10c, FormatRaw20c -> throw shouldNotReachHere();
             case FormatWrapper20x -> read_wrapper_20x(opcode, in);
             case FormatWrapper40ci -> read_wrapper_40ci(opcode, in, reader);
+            case FormatWrapper50tt -> read_wrapper_50tt(opcode, in, reader);
+            case FormatRaw10x, FormatRaw10c, FormatRaw20c,
+                 FormatRaw10tt, FormatRaw20tt -> throw shouldNotReachHere();
         };
     }
 
@@ -136,7 +141,7 @@ public class InstructionReader {
             case FIELD -> context.getField(index);
             case METHOD -> context.getMethod(index);
             case PROTO -> context.getProto(index);
-            case CLASS_DEF -> context.getClassHeader(index).type();
+            case CLASS_DEF -> context.getClassHeader(index).getType();
             case CALLSITE -> context.getCallSite(index);
             case METHOD_HANDLE -> context.getMethodHandle(index);
             case RAW_INDEX -> index;
@@ -247,6 +252,17 @@ public class InstructionReader {
     public static InstructionN3x read_23x(Opcode opcode, RandomInput in, int AA) {
         int CCBB = in.readUShort();
         return InstructionN3x.of(opcode, AA, CCBB & 0xff, CCBB >> 8);
+    }
+
+    public static InstructionNv5x read_25x(Opcode opcode, RandomInput in, int BG) {
+        int G = BG & 0xf;
+        int B = BG >> 4;
+        int FEDC = in.readUShort();
+        int F = FEDC >> 12;
+        int E = (FEDC >> 8) & 0xf;
+        int D = (FEDC >> 4) & 0xf;
+        int C = FEDC & 0xf;
+        return InstructionNv5x.of(opcode, C, B, D, E, F, G);
     }
 
     public static InstructionN2i read_22b(Opcode opcode, RandomInput in, int AA) {
@@ -512,5 +528,16 @@ public class InstructionReader {
         int AAAA = in.readUShort();
         var ref_type = ReferenceType.values()[AAAA];
         return InstructionRaw0c.of(opcode, ref_type, indexToRef(ref_type, context, BBBBBBBB));
+    }
+
+    public static InstructionRaw0tt read_wrapper_50tt(
+            Opcode opcode, RandomInput in, DexReader context) {
+        int AAAAlo = in.readUShort();
+        int AAAAhi = in.readUShort();
+        int AAAAAAAA = AAAAlo | (AAAAhi << 16);
+        int BBBBlo = in.readUShort();
+        int BBBBhi = in.readUShort();
+        int BBBBBBBB = BBBBlo | (BBBBhi << 16);
+        return InstructionRaw0tt.of(opcode, AAAAAAAA, BBBBBBBB);
     }
 }

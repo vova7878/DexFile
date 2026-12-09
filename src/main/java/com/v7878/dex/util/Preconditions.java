@@ -9,31 +9,26 @@ import static com.v7878.dex.DexConstants.ACC_STRICTFP;
 import static com.v7878.dex.DexConstants.ACC_SYNCHRONIZED;
 import static com.v7878.dex.DexConstants.ACC_VISIBILITY_MASK;
 import static com.v7878.dex.DexConstants.ACC_VOLATILE;
+import static com.v7878.dex.util.Checks.shouldNotReachHere;
 import static com.v7878.dex.util.MathUtils.isPowerOfTwo;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.Format;
 import com.v7878.dex.Opcode;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
 
 import java.util.List;
-import java.util.NavigableSet;
 
 public class Preconditions {
-    public static int getPackedSwitchPayloadUnitCount(int element_count) {
-        return element_count * 2 + 4;
-    }
-
-    public static int getSparseSwitchPayloadUnitCount(int element_count) {
-        return element_count * 4 + 2;
-    }
-
-    public static int getLegacyPackedSwitchPayloadUnitCount(int element_count) {
-        return element_count + 4;
-    }
-
-    public static int getLegacySparseSwitchPayloadUnitCount(int element_count) {
-        return element_count * 3 + 2;
+    public static int getSwitchPayloadUnitCount(Opcode op, int element_count) {
+        return switch (op.format()) {
+            case MPackedSwitchPayload -> element_count + 4;
+            case PackedSwitchPayload -> element_count * 2 + 4;
+            case MSparseSwitchPayload -> element_count * 3 + 2;
+            case SparseSwitchPayload -> element_count * 4 + 2;
+            default -> throw shouldNotReachHere();
+        };
     }
 
     public static int getArrayPayloadUnitCount(int element_width, int element_count) {
@@ -151,15 +146,39 @@ public class Preconditions {
         return registerCount;
     }
 
-    public static Opcode checkFormat(Opcode opcode, String name, Format... expected) {
-        boolean found = false;
-        for (var tmp : expected) {
-            if (opcode.format() == tmp) {
-                found = true;
-                break;
-            }
+    public static Opcode checkFormat(Opcode opcode, String name, Format expected) {
+        if (opcode.format() != expected) {
+            throw new IllegalArgumentException(
+                    String.format("Invalid opcode %s for %s format", opcode, name));
         }
-        if (!found) {
+        return opcode;
+    }
+
+    public static Opcode checkFormat(Opcode opcode, String name,
+                                     Format expected1, Format expected2) {
+        Format format = opcode.format();
+        if (format != expected1 && format != expected2) {
+            throw new IllegalArgumentException(
+                    String.format("Invalid opcode %s for %s format", opcode, name));
+        }
+        return opcode;
+    }
+
+    public static Opcode checkFormat(Opcode opcode, String name, Format expected1,
+                                     Format expected2, Format expected3) {
+        Format format = opcode.format();
+        if (format != expected1 && format != expected2 && format != expected3) {
+            throw new IllegalArgumentException(
+                    String.format("Invalid opcode %s for %s format", opcode, name));
+        }
+        return opcode;
+    }
+
+    public static Opcode checkFormat(Opcode opcode, String name, Format expected1,
+                                     Format expected2, Format expected3, Format expected4) {
+        Format format = opcode.format();
+        if (format != expected1 && format != expected2
+                && format != expected3 && format != expected4) {
             throw new IllegalArgumentException(
                     String.format("Invalid opcode %s for %s format", opcode, name));
         }
@@ -314,6 +333,14 @@ public class Preconditions {
         return registerCount;
     }
 
+    public static int check25xRegisterCount(int registerCount) {
+        if (registerCount < 0 || registerCount > 4) {
+            throw new IllegalArgumentException(
+                    String.format("Invalid register count: %d. Must be between 0 and 4, inclusive", registerCount));
+        }
+        return registerCount;
+    }
+
     public static int checkByteRegisterRangeCount(int registerCount) {
         if ((registerCount & 0xFFFFFF00) != 0) {
             throw new IllegalArgumentException(
@@ -338,7 +365,7 @@ public class Preconditions {
         return index;
     }
 
-    public static NavigableSet<SwitchElement> checkSequentialOrderedKeys(NavigableSet<SwitchElement> elements) {
+    public static IndexedSet<SwitchElement> checkSequentialOrderedKeys(IndexedSet<SwitchElement> elements) {
         Integer previousKey = null;
         for (SwitchElement element : elements) {
             int key = element.getKey();

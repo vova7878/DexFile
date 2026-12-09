@@ -6,6 +6,7 @@ import com.v7878.collections.IntMap;
 import com.v7878.dex.Opcode;
 import com.v7878.dex.builder.CodeBuilder;
 import com.v7878.dex.smali.parser.SmaliParser.Args_array_dataContext;
+import com.v7878.dex.smali.parser.SmaliParser.Args_format21tContext;
 import com.v7878.dex.smali.parser.SmaliParser.Args_format31tContext;
 import com.v7878.dex.smali.parser.SmaliParser.Args_packed_switchContext;
 import com.v7878.dex.smali.parser.SmaliParser.Args_sparse_switchContext;
@@ -113,8 +114,25 @@ public class CodeUtils {
         var actions = context.actions();
         switch (op) {
             case M_PACKED_SWITCH -> {
-                // TODO: m-packed-switch
-                throw new UnsupportedOperationException("Unimplemented yet!");
+                var args = (Args_format21tContext) raw_args;
+                var current = ib.current_label();
+                ib.nop();
+
+                actions.add(() -> {
+                    var metadata = ib.get_metadata(args.target);
+                    if (!(metadata instanceof Args_packed_switchContext switch_args)) {
+                        throw new IllegalArgumentException(
+                                "No packed switch payload at label: " + args.target);
+                    }
+
+                    var backup = ib.current_label();
+                    ib.append_position(current);
+
+                    ib.LEGACY.switch_(args.reg, switch_args.table);
+
+                    ib.append_position(backup);
+                });
+                return true;
             }
             case PACKED_SWITCH -> {
                 var args = (Args_format31tContext) raw_args;
@@ -138,8 +156,25 @@ public class CodeUtils {
                 return true;
             }
             case M_SPARSE_SWITCH -> {
-                // TODO: m-sparse-switch
-                throw new UnsupportedOperationException("Unimplemented yet!");
+                var args = (Args_format21tContext) raw_args;
+                var current = ib.current_label();
+                ib.nop();
+
+                actions.add(() -> {
+                    var metadata = ib.get_metadata(args.target);
+                    if (!(metadata instanceof Args_sparse_switchContext switch_args)) {
+                        throw new IllegalArgumentException(
+                                "No sparse switch payload at label: " + args.target);
+                    }
+
+                    var backup = ib.current_label();
+                    ib.append_position(current);
+
+                    ib.LEGACY.switch_(args.reg, switch_args.table);
+
+                    ib.append_position(backup);
+                });
+                return true;
             }
             case SPARSE_SWITCH -> {
                 var args = (Args_format31tContext) raw_args;

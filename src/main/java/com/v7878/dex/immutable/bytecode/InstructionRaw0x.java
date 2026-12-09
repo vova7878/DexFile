@@ -16,7 +16,7 @@ public final class InstructionRaw0x extends Instruction
     private final short value;
 
     private InstructionRaw0x(Opcode opcode, short value) {
-        super(Preconditions.checkFormat(opcode, "raw0x",
+        super(Preconditions.checkFormat(opcode, "Raw0x",
                 FormatRaw10x, FormatWrapper20x));
         this.value = value;
     }
@@ -35,7 +35,10 @@ public final class InstructionRaw0x extends Instruction
 
     @Override
     public int hashCode() {
-        return Objects.hash(getOpcode(), value);
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getOpcode());
+        h = 31 * h + Short.hashCode(value);
+        return h;
     }
 
     @Override

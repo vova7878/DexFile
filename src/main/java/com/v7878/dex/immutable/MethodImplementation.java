@@ -1,5 +1,6 @@
 package com.v7878.dex.immutable;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.Internal;
 import com.v7878.dex.immutable.bytecode.Instruction;
 import com.v7878.dex.immutable.debug.DebugItem;
@@ -9,21 +10,20 @@ import com.v7878.dex.util.MemberUtils;
 import com.v7878.dex.util.Preconditions;
 
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public final class MethodImplementation {
     private final int register_count;
     private final List<Instruction> instructions;
-    private final NavigableSet<TryBlock> try_blocks;
+    private final IndexedSet<TryBlock> try_blocks;
     private final List<DebugItem> debug_items;
 
     private MethodImplementation(
             int register_count, List<Instruction> instructions,
-            NavigableSet<TryBlock> try_blocks, List<DebugItem> debug_items) {
+            IndexedSet<TryBlock> try_blocks, List<DebugItem> debug_items) {
         this.register_count = Preconditions.checkMethodRegisterCount(register_count);
         this.instructions = Objects.requireNonNull(instructions);
-        this.try_blocks = Objects.requireNonNull(try_blocks);
+        this.try_blocks = Objects.requireNonNull(try_blocks).freeze();
         checkTryBlocks(instructions, try_blocks);
         // TODO: deduplicate and remove unused AdvancePC items
         this.debug_items = Objects.requireNonNull(debug_items);
@@ -36,7 +36,7 @@ public final class MethodImplementation {
      * handler address must be strictly below it.
      */
     private static void checkTryBlocks(List<Instruction> instructions,
-                                       NavigableSet<TryBlock> try_blocks) {
+                                       IndexedSet<TryBlock> try_blocks) {
         if (try_blocks.isEmpty()) {
             return;
         }
@@ -81,7 +81,7 @@ public final class MethodImplementation {
 
     @Internal
     public static MethodImplementation raw(int register_count, List<Instruction> instructions,
-                                           NavigableSet<TryBlock> try_blocks, List<DebugItem> debug_items) {
+                                           IndexedSet<TryBlock> try_blocks, List<DebugItem> debug_items) {
         return new MethodImplementation(register_count, instructions, try_blocks, debug_items);
     }
 
@@ -104,7 +104,7 @@ public final class MethodImplementation {
         return instructions;
     }
 
-    public NavigableSet<TryBlock> getTryBlocks() {
+    public IndexedSet<TryBlock> getTryBlocks() {
         return try_blocks;
     }
 
@@ -118,8 +118,12 @@ public final class MethodImplementation {
 
     @Override
     public int hashCode() {
-        return Objects.hash(getRegisterCount(), getInstructions(),
-                CollectionUtils.setHashCode(getTryBlocks()), getDebugItems());
+        int h = 1;
+        h = 31 * h + Integer.hashCode(getRegisterCount());
+        h = 31 * h + Objects.hashCode(getInstructions());
+        h = 31 * h + Objects.hashCode(getTryBlocks());
+        h = 31 * h + Objects.hashCode(getDebugItems());
+        return h;
     }
 
     @Override

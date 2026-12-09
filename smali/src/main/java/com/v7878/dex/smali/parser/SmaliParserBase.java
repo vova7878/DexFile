@@ -1,5 +1,6 @@
 package com.v7878.dex.smali.parser;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntMap;
 import com.v7878.collections.IntSet;
 import com.v7878.dex.Opcode;
@@ -20,7 +21,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -227,25 +227,25 @@ public abstract class SmaliParserBase extends Parser {
         return matchText(DOUBLE);
     }
 
-    public static void add(NavigableSet<Annotation> annotations, Annotation value) {
+    public static void add(IndexedSet<Annotation> annotations, Annotation value) {
         MemberUtils.addAnnotation(annotations, value);
     }
 
-    public static void add(NavigableSet<MethodDef> methods, MethodDef value) {
+    public static void add(IndexedSet<MethodDef> methods, MethodDef value) {
         MemberUtils.addMethod(methods, value);
     }
 
-    public static void add(NavigableSet<FieldDef> fields, FieldDef value) {
+    public static void add(IndexedSet<FieldDef> fields, FieldDef value) {
         MemberUtils.addField(fields, value);
     }
 
-    public static void add(NavigableSet<AnnotationElement> elements, AnnotationElement value) {
+    public static void add(IndexedSet<AnnotationElement> elements, AnnotationElement value) {
         MemberUtils.addAnnotationElement(elements, value);
     }
 
     public static List<Parameter> mergeParameters(
             int regs, ProtoId proto, IntMap<String> names,
-            IntMap<NavigableSet<Annotation>> annos) {
+            IntMap<IndexedSet<Annotation>> annos) {
         var types = proto.getParameterTypes();
         int start = regs - proto.countInputRegisters();
 
@@ -276,7 +276,7 @@ public abstract class SmaliParserBase extends Parser {
             var name = names.get(currentReg);
             var anno = annos.get(currentReg);
             if (anno == null) {
-                anno = Collections.emptyNavigableSet();
+                anno = IndexedSet.empty();
             }
 
             result.add(Parameter.raw(type, name, anno));

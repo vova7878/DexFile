@@ -2,6 +2,7 @@ package com.v7878.dex.immutable;
 
 import static com.v7878.dex.DexConstants.ACC_STATIC;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.Internal;
 import com.v7878.dex.immutable.value.EncodedValue;
@@ -10,7 +11,6 @@ import com.v7878.dex.util.MemberUtils;
 import com.v7878.dex.util.Preconditions;
 
 import java.util.Locale;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public final class FieldDef extends MemberDef implements Comparable<FieldDef> {
@@ -19,14 +19,14 @@ public final class FieldDef extends MemberDef implements Comparable<FieldDef> {
     private final int access_flags;
     private final int hiddenapi_flags;
     private final EncodedValue initial_value;
-    private final NavigableSet<Annotation> annotations;
+    private final IndexedSet<Annotation> annotations;
 
     private FieldDef(String name, TypeId type, int access_flags, int hiddenapi_flags,
-                     EncodedValue initial_value, NavigableSet<Annotation> annotations) {
+                     EncodedValue initial_value, IndexedSet<Annotation> annotations) {
         // Checked before the semantic rules, so a null argument is reported first
         Objects.requireNonNull(name);
         Objects.requireNonNull(type);
-        Objects.requireNonNull(annotations);
+        this.annotations = Objects.requireNonNull(annotations).freeze();
         if ((access_flags & ACC_STATIC) == 0 && initial_value != null) {
             throw new IllegalArgumentException("Instance fields can`t have initial value");
         } else if (initial_value != null) {
@@ -37,7 +37,6 @@ public final class FieldDef extends MemberDef implements Comparable<FieldDef> {
         this.access_flags = Preconditions.checkFieldAccessFlags(access_flags);
         this.hiddenapi_flags = Preconditions.checkHiddenApiFlags(hiddenapi_flags);
         this.initial_value = initial_value; // may be null
-        this.annotations = annotations;
     }
 
     /**
@@ -56,7 +55,7 @@ public final class FieldDef extends MemberDef implements Comparable<FieldDef> {
 
     @Internal
     public static FieldDef raw(String name, TypeId type, int access_flags, int hiddenapi_flags,
-                               EncodedValue initial_value, NavigableSet<Annotation> annotations) {
+                               EncodedValue initial_value, IndexedSet<Annotation> annotations) {
         return new FieldDef(name, type, access_flags,
                 hiddenapi_flags, initial_value, annotations);
     }
@@ -102,15 +101,20 @@ public final class FieldDef extends MemberDef implements Comparable<FieldDef> {
     }
 
     @Override
-    public NavigableSet<Annotation> getAnnotations() {
+    public IndexedSet<Annotation> getAnnotations() {
         return annotations;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(getName(), getAccessFlags(), getHiddenApiFlags(),
-                getType(), getInitialValue(),
-                CollectionUtils.setHashCode(getAnnotations()));
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getName());
+        h = 31 * h + Integer.hashCode(getAccessFlags());
+        h = 31 * h + Integer.hashCode(getHiddenApiFlags());
+        h = 31 * h + Objects.hashCode(getType());
+        h = 31 * h + Objects.hashCode(getInitialValue());
+        h = 31 * h + Objects.hashCode(getAnnotations());
+        return h;
     }
 
     @Override

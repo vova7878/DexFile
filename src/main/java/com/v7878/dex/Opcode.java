@@ -1,6 +1,26 @@
 package com.v7878.dex;
 
+import static com.v7878.dex.Constants.ALIGNED;
+import static com.v7878.dex.Constants.CAN_INITIALIZE_REFERENCE;
+import static com.v7878.dex.Constants.CAN_THROW;
+import static com.v7878.dex.Constants.ENDS_FLOW;
+import static com.v7878.dex.Constants.EXPANDED;
+import static com.v7878.dex.Constants.EXPERIMENTAL_LAMBDA;
+import static com.v7878.dex.Constants.HAS_PAYLOAD;
+import static com.v7878.dex.Constants.LEGACY;
+import static com.v7878.dex.Constants.ODEX_ONLY;
+import static com.v7878.dex.Constants.RAW_OP;
+import static com.v7878.dex.Constants.SETS_RESULT;
+import static com.v7878.dex.Constants.TYPE_BRANCH;
+import static com.v7878.dex.Constants.TYPE_INVOKE;
+import static com.v7878.dex.Constants.TYPE_RETURN;
+import static com.v7878.dex.Constants.TYPE_SWITCH;
+import static com.v7878.dex.Constants.UNCONDITIONAL;
+import static com.v7878.dex.Constants.WRAPPER;
+import static com.v7878.dex.DexConstants.API_M2;
+import static com.v7878.dex.DexVersion.DEX007;
 import static com.v7878.dex.DexVersion.DEX009;
+import static com.v7878.dex.DexVersion.DEX012;
 import static com.v7878.dex.DexVersion.DEX013;
 import static com.v7878.dex.DexVersion.DEX035;
 import static com.v7878.dex.Format.ArrayPayload;
@@ -24,6 +44,7 @@ import static com.v7878.dex.Format.Format22s;
 import static com.v7878.dex.Format.Format22t;
 import static com.v7878.dex.Format.Format22x;
 import static com.v7878.dex.Format.Format23x;
+import static com.v7878.dex.Format.Format25x;
 import static com.v7878.dex.Format.Format30t;
 import static com.v7878.dex.Format.Format31c;
 import static com.v7878.dex.Format.Format31i;
@@ -40,30 +61,17 @@ import static com.v7878.dex.Format.Format51l;
 import static com.v7878.dex.Format.Format52c;
 import static com.v7878.dex.Format.Format5rc;
 import static com.v7878.dex.Format.FormatRaw10c;
+import static com.v7878.dex.Format.FormatRaw10tt;
 import static com.v7878.dex.Format.FormatRaw10x;
 import static com.v7878.dex.Format.FormatRaw20c;
+import static com.v7878.dex.Format.FormatRaw20tt;
 import static com.v7878.dex.Format.FormatWrapper20x;
 import static com.v7878.dex.Format.FormatWrapper40ci;
+import static com.v7878.dex.Format.FormatWrapper50tt;
 import static com.v7878.dex.Format.MPackedSwitchPayload;
 import static com.v7878.dex.Format.MSparseSwitchPayload;
 import static com.v7878.dex.Format.PackedSwitchPayload;
 import static com.v7878.dex.Format.SparseSwitchPayload;
-import static com.v7878.dex.Opcode.Constants.ALIGNED;
-import static com.v7878.dex.Opcode.Constants.CAN_INITIALIZE_REFERENCE;
-import static com.v7878.dex.Opcode.Constants.CAN_THROW;
-import static com.v7878.dex.Opcode.Constants.ENDS_FLOW;
-import static com.v7878.dex.Opcode.Constants.EXPANDED;
-import static com.v7878.dex.Opcode.Constants.HAS_PAYLOAD;
-import static com.v7878.dex.Opcode.Constants.LEGACY;
-import static com.v7878.dex.Opcode.Constants.ODEX_ONLY;
-import static com.v7878.dex.Opcode.Constants.RAW_OP;
-import static com.v7878.dex.Opcode.Constants.SETS_RESULT;
-import static com.v7878.dex.Opcode.Constants.TYPE_BRANCH;
-import static com.v7878.dex.Opcode.Constants.TYPE_INVOKE;
-import static com.v7878.dex.Opcode.Constants.TYPE_RETURN;
-import static com.v7878.dex.Opcode.Constants.TYPE_SWITCH;
-import static com.v7878.dex.Opcode.Constants.UNCONDITIONAL;
-import static com.v7878.dex.Opcode.Constants.WRAPPER;
 import static com.v7878.dex.ReferenceType.CALLSITE;
 import static com.v7878.dex.ReferenceType.FIELD;
 import static com.v7878.dex.ReferenceType.METHOD;
@@ -73,6 +81,42 @@ import static com.v7878.dex.ReferenceType.RAW_INDEX;
 import static com.v7878.dex.ReferenceType.STRING;
 import static com.v7878.dex.ReferenceType.TYPE;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
+
+import java.util.EnumSet;
+
+
+/* package */ class Constants {
+    // a flavor of invoke
+    static final int TYPE_INVOKE = 0x1;
+    // returns, no additional statements
+    static final int TYPE_RETURN = 0x2;
+    // switch statement
+    static final int TYPE_SWITCH = 0x4;
+    // conditional or unconditional branch
+    static final int TYPE_BRANCH = 0x8;
+    // unconditional branch
+    static final int UNCONDITIONAL = 0x10;
+    // can initialize an uninitialized object reference
+    static final int CAN_INITIALIZE_REFERENCE = 0x20;
+    // with supplemental data
+    static final int HAS_PAYLOAD = 0x40;
+    // flow can`t continue to next statement
+    static final int ENDS_FLOW = 0x80;
+    // could cause an exception to be thrown
+    static final int CAN_THROW = 0x100;
+    // odex only instruction
+    static final int ODEX_ONLY = 0x200;
+    // legacy expanded opcodes
+    static final int EXPANDED = 0x400;
+    static final int SETS_RESULT = 0x800;
+    static final int ALIGNED = 0x1000;
+    static final int RAW_OP = 0x2000;
+    static final int WRAPPER = 0x4000;
+    // legacy dex009 / dex013 only instruction
+    static final int LEGACY = 0x8000;
+    // legacy Android 7.x experimental lambda instruction
+    static final int EXPERIMENTAL_LAMBDA = 0x10000;
+}
 
 public enum Opcode {
     NOP(common(0x00), "nop", Format10x, regs(), 0),
@@ -342,7 +386,7 @@ public enum Opcode {
     M_NEW_ARRAY_LONG(legacy(0x28, 0x28), "m-new-array-long", Format12x, regs(true, true), LEGACY | CAN_THROW),
     M_NEW_ARRAY_FLOAT(legacy(0x29, 0x29), "m-new-array-float", Format12x, regs(true, true), LEGACY | CAN_THROW),
     M_NEW_ARRAY_DOUBLE(legacy(0x2a, 0x2a), "m-new-array-double", Format12x, regs(true, true), LEGACY | CAN_THROW),
-    M_FILLED_NEW_ARRAY(legacy(0x2b, 0x2b), "m-filled-new-array", Format34c, regs(true, true), TYPE, LEGACY | CAN_THROW | SETS_RESULT),
+    M_FILLED_NEW_ARRAY(legacy(0x2b, 0x2b), "m-filled-new-array", Format34c, regs4(), TYPE, LEGACY | CAN_THROW | SETS_RESULT),
 
     M_GOTO_24(legacy(52, 53), "m-goto/24", Format20t_24, regs(), LEGACY | TYPE_BRANCH | UNCONDITIONAL | ENDS_FLOW),
     M_PACKED_SWITCH(legacy(0x35, 0x36), "m-packed-switch", Format21t, regs(true), LEGACY | HAS_PAYLOAD | TYPE_SWITCH),
@@ -359,8 +403,8 @@ public enum Opcode {
 
     // legacy dex009 / dex013 odex opcodes
 
-    M_EXECUTE_INLINE(legacy(0xee, 0xee), "m-execute-inline", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
-    M_INVOKE_DIRECT_EMPTY(legacy(0xf0, 0xf0), "m-invoke-direct-empty", Format34c, regs4(), METHOD, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE | CAN_INITIALIZE_REFERENCE),
+    M_EXECUTE_INLINE(firstApi(legacy(0xee, 0xee), API_M2), "m-execute-inline", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
+    M_INVOKE_DIRECT_EMPTY(firstApi(legacy(0xf0, 0xf0), API_M2), "m-invoke-direct-empty", Format34c, regs4(), METHOD, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE | CAN_INITIALIZE_REFERENCE),
     M_INVOKE_VIRTUAL_QUICK(legacy(0xf8, 0xf8), "m-invoke-virtual-quick", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
     M_INVOKE_SUPER_QUICK(legacy(0xfa, 0xfa), "m-invoke-super-quick", Format34c, regs4(), RAW_INDEX, LEGACY | ODEX_ONLY | CAN_THROW | TYPE_INVOKE),
 
@@ -426,13 +470,33 @@ public enum Opcode {
 
     // legacy Android 7.x lambda opcodes
 
-    // TODO INVOKE_LAMBDA(betweenApi(0xf3, 24, 25), "invoke-lambda", Format25x, EXPERIMENTAL_LAMBDA),
-    // 0xf4 was planned as invoke-lambda/range, but it was never implemented
-    // TODO CAPTURE_VARIABLE(betweenApi(0xf5, 24, 25), "capture-variable", Format21c(string), EXPERIMENTAL_LAMBDA),
-    // TODO CREATE_LAMBDA(betweenApi(0xf6, 24, 25), "create-lambda", Format21c(method), EXPERIMENTAL_LAMBDA),
-    // TODO LIBERATE_VARIABLE(betweenApi(0xf7, 24, 25), "liberate-variable", Format22c(string), EXPERIMENTAL_LAMBDA),
-    // TODO BOX_LAMBDA(betweenApi(0xf8, 24, 25), "box-lambda", Format22x, EXPERIMENTAL_LAMBDA),
-    // TODO UNBOX_LAMBDA(betweenApi(0xf9, 24, 25), "unbox-lambda", Format22c(type), EXPERIMENTAL_LAMBDA),
+    // A closure is a target method together with the variables captured
+    // alongside it, held as a raw address in a register pair.
+    // capture-variable and liberate-variable take a string holding the
+    // field type descriptor of the transferred value; the type operand of
+    // unbox-lambda is reserved and ignored.
+    // The intended final model was a typed closure, its type written
+    // '\' + interface name + ';' where an object descriptor has 'L', in
+    // two forms: innate, made by create-lambda, and learned, made from an
+    // instance of a class implementing the interface.
+    // box-lambda / unbox-lambda were to convert between the closure form
+    // and the object form, with the type naming the functional interface:
+    // boxing an innate closure into an instance of a generated proxy class
+    // implementing exactly one functional interface, boxing a learned
+    // closure back into the original object.
+    // capture-variable and liberate-variable were to take type ids
+    // instead of the descriptor strings. A one-register closure form was
+    // discussed but never settled; the two-register design might have
+    // remained.
+    INVOKE_LAMBDA(betweenApi(0xf3, 24, 25), "invoke-lambda", Format25x, regs25x(), EXPERIMENTAL_LAMBDA | CAN_THROW | TYPE_INVOKE | SETS_RESULT),
+    // 0xf4 carries no instruction; invoke-lambda/range was planned for it,
+    // but a range format would have to encode the closure width, which was
+    // never settled
+    CAPTURE_VARIABLE(betweenApi(0xf5, 24, 25), "capture-variable", Format21c, regs(/* depends */ null), STRING, EXPERIMENTAL_LAMBDA | CAN_THROW),
+    CREATE_LAMBDA(betweenApi(0xf6, 24, 25), "create-lambda", Format21c, regs(false), METHOD, EXPERIMENTAL_LAMBDA | CAN_THROW),
+    LIBERATE_VARIABLE(betweenApi(0xf7, 24, 25), "liberate-variable", Format22c, regs(/* depends */ null, false), STRING, EXPERIMENTAL_LAMBDA | CAN_THROW),
+    BOX_LAMBDA(betweenApi(0xf8, 24, 25), "box-lambda", Format22x, regs(true, false), EXPERIMENTAL_LAMBDA | CAN_THROW),
+    UNBOX_LAMBDA(betweenApi(0xf9, 24, 25), "unbox-lambda", Format22c, regs(false, true), TYPE, EXPERIMENTAL_LAMBDA | CAN_THROW),
 
     // legacy dex036 expanded opcodes
 
@@ -505,8 +569,12 @@ public enum Opcode {
     RAW_ALIGNED(raw(), "raw-aligned", FormatRaw10x, regs(), RAW_OP | ALIGNED),
     RAW_REF(raw(), "raw-ref", FormatRaw10c, regs(), RAW_OP),
     RAW_REF_JUMBO(raw(), "raw-ref/jumbo", FormatRaw20c, regs(), RAW_OP),
+    RAW_BRANCH_16(raw(), "raw-branch/16", FormatRaw10tt, regs(), RAW_OP),
+    RAW_BRANCH_32(raw(), "raw-branch/32", FormatRaw20tt, regs(), RAW_OP),
 
     // Wrappers for special opcodes (needed to serialize code unchanged)
+    WRAPPER_RAW_BRANCH_16(common(0xf900), "wrapper-raw-branch/16", FormatWrapper50tt, regs(), RAW_OP | WRAPPER),
+    WRAPPER_RAW_BRANCH_32(common(0xfa00), "wrapper-raw-branch/32", FormatWrapper50tt, regs(), RAW_OP | WRAPPER),
     WRAPPER_RAW(common(0xfc00), "wrapper-raw", FormatWrapper20x, regs(), RAW_OP | WRAPPER),
     // The wrapper itself does not need to be aligned
     WRAPPER_RAW_ALIGNED(common(0xfd00), "wrapper-raw-aligned", FormatWrapper20x, regs(), RAW_OP | WRAPPER),
@@ -515,50 +583,23 @@ public enum Opcode {
 
     public static Opcode choose_raw_opcode(Opcode opcode, boolean wrapper) {
         return switch (opcode) {
-            case RAW, WRAPPER_RAW -> //
-                    wrapper ? WRAPPER_RAW : RAW;
+            case RAW, WRAPPER_RAW -> wrapper ? WRAPPER_RAW : RAW;
             case RAW_ALIGNED, WRAPPER_RAW_ALIGNED -> //
                     wrapper ? WRAPPER_RAW_ALIGNED : RAW_ALIGNED;
             case RAW_REF, WRAPPER_RAW_REF -> //
                     wrapper ? WRAPPER_RAW_REF : RAW_REF;
             case RAW_REF_JUMBO, WRAPPER_RAW_REF_JUMBO ->
                     wrapper ? WRAPPER_RAW_REF_JUMBO : RAW_REF_JUMBO;
+            case RAW_BRANCH_16, WRAPPER_RAW_BRANCH_16 ->
+                    wrapper ? WRAPPER_RAW_BRANCH_16 : RAW_BRANCH_16;
+            case RAW_BRANCH_32, WRAPPER_RAW_BRANCH_32 ->
+                    wrapper ? WRAPPER_RAW_BRANCH_32 : RAW_BRANCH_32;
             default -> throw shouldNotReachHere();
         };
     }
 
-    protected static class Constants {
-        // a flavor of invoke
-        static final int TYPE_INVOKE = 0x1;
-        // returns, no additional statements
-        static final int TYPE_RETURN = 0x2;
-        // switch statement
-        static final int TYPE_SWITCH = 0x4;
-        // conditional or unconditional branch
-        static final int TYPE_BRANCH = 0x8;
-        // unconditional branch
-        static final int UNCONDITIONAL = 0x10;
-        // can initialize an uninitialized object reference
-        static final int CAN_INITIALIZE_REFERENCE = 0x20;
-        // with supplemental data
-        static final int HAS_PAYLOAD = 0x40;
-        // flow can`t continue to next statement
-        static final int ENDS_FLOW = 0x80;
-        // could cause an exception to be thrown
-        static final int CAN_THROW = 0x100;
-        // odex only instruction
-        static final int ODEX_ONLY = 0x200;
-        // legacy expanded opcodes
-        static final int EXPANDED = 0x400;
-        static final int SETS_RESULT = 0x800;
-        static final int ALIGNED = 0x1000;
-        static final int RAW_OP = 0x2000;
-        static final int WRAPPER = 0x4000;
-        // legacy dex009 / dex013 only instruction
-        static final int LEGACY = 0x8000;
-    }
-
-    record DexInfo(DexVersion dex, int api, boolean art, boolean odex, boolean expanded) {
+    record DexInfo(DexVersion dex, int api, boolean art, boolean odex,
+                   boolean expanded, boolean experimental_lambda) {
     }
 
     private record RegsInfo(
@@ -572,6 +613,8 @@ public enum Opcode {
 
     static abstract class Constraint {
         public abstract boolean contains(int opcode);
+
+        public abstract boolean contains(int opcode, DexVersion dex);
 
         public abstract Integer opcode(DexInfo info);
 
@@ -601,6 +644,7 @@ public enum Opcode {
         this.flags = flags;
         constraint = odexOnly() ? odex(constraint) : constraint;
         constraint = isExpanded() ? expanded(constraint) : constraint;
+        constraint = isExperimentalLambda() ? experimentalLambda(constraint) : constraint;
         this.constraint = constraint;
         this.name = name;
         this.format = format;
@@ -621,6 +665,16 @@ public enum Opcode {
         return new RegsInfo(r0, r1, null, null, null);
     }
 
+    @SuppressWarnings("SameParameterValue")
+    private static RegsInfo regs(Boolean r0) {
+        return new RegsInfo(r0, null, null, null, null);
+    }
+
+    @SuppressWarnings("SameParameterValue")
+    private static RegsInfo regs(Boolean r0, boolean r1) {
+        return new RegsInfo(r0, r1, null, null, null);
+    }
+
     private static RegsInfo regs(boolean r0, boolean r1, boolean r2) {
         return new RegsInfo(r0, r1, r2, null, null);
     }
@@ -631,6 +685,11 @@ public enum Opcode {
 
     private static RegsInfo regs5() {
         return new RegsInfo(true, true, true, true, true);
+    }
+
+    private static RegsInfo regs25x() {
+        // vC is the implicit closure pair, vD..vG are single registers
+        return new RegsInfo(false, true, true, true, true);
     }
 
     private static RegsInfo regsr() {
@@ -746,11 +805,16 @@ public enum Opcode {
                 || format == Format3rc
                 || format == Format45cc
                 || format == Format4rcc
-                || format == Format5rc;
+                || format == Format5rc
+                || format == Format25x;
     }
 
     public final boolean isExpanded() {
         return (flags & EXPANDED) != 0;
+    }
+
+    public final boolean isExperimentalLambda() {
+        return (flags & EXPERIMENTAL_LAMBDA) != 0;
     }
 
     public final boolean isRaw() {
@@ -767,17 +831,54 @@ public enum Opcode {
 
     Integer getValue(DexVersion dex, DexOptions<?> options) {
         return constraint.opcode(new DexInfo(dex,
-                options.api, options.art, options.odex, options.expanded));
+                options.api, options.art, options.odex,
+                options.expanded, options.experimental_lambda));
     }
 
     Constraint getConstraint() {
         return constraint;
     }
 
+    /**
+     * Returns the opcodes whose constraint contains {@code value} on at least one path.
+     */
+    public static EnumSet<Opcode> candidates(int value) {
+        var candidates = EnumSet.noneOf(Opcode.class);
+        for (var op : Opcode.values()) {
+            if (op.getConstraint().contains(value)) {
+                candidates.add(op);
+            }
+        }
+        return candidates;
+    }
+
+    /**
+     * Returns the opcodes whose constraint contains {@code value} on at least one path for
+     * {@code dex}. The version is effectively split into three groups: dex007 and dex009
+     * (which share one instruction set), dex012 and dex013 (which share one), and dex035+.
+     */
+    public static EnumSet<Opcode> candidates(int value, DexVersion dex) {
+        var candidates = EnumSet.noneOf(Opcode.class);
+        for (var op : Opcode.values()) {
+            if (op.getConstraint().contains(value, dex)) {
+                candidates.add(op);
+            }
+        }
+        return candidates;
+    }
+
     private static Constraint legacy(int dex009, int dex013) {
+        // dex007 shares the dex009 instruction set;
+        // dex012 shares the dex013 instruction set.
         return combine(
-                onlyDex(DEX013, value(dex013)),
-                onlyDex(DEX009, value(dex009))
+                combine(
+                        onlyDex(DEX013, value(dex013)),
+                        onlyDex(DEX012, value(dex013))
+                ),
+                combine(
+                        onlyDex(DEX009, value(dex009)),
+                        onlyDex(DEX007, value(dex009))
+                )
         );
     }
 
@@ -803,6 +904,10 @@ public enum Opcode {
                 return opcode == opcodeValue;
             }
 
+            public boolean contains(int opcode, DexVersion dex) {
+                return contains(opcode);
+            }
+
             @Override
             public Integer opcode(DexInfo info) {
                 return opcodeValue;
@@ -815,11 +920,17 @@ public enum Opcode {
         };
     }
 
+    // The instruction contains no opcode and cannot be read;
+    // it is used solely for generating composite instructions.
     private static Constraint raw() {
         return new Constraint() {
             @Override
             public boolean contains(int opcode) {
                 return false;
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return contains(opcode);
             }
 
             @Override
@@ -839,6 +950,10 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -864,6 +979,10 @@ public enum Opcode {
                 return constraint.contains(opcode);
             }
 
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
             @Override
             public Integer opcode(DexInfo info) {
                 return info.api() > maxApi ? null : constraint.opcode(info);
@@ -885,6 +1004,10 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -912,6 +1035,10 @@ public enum Opcode {
                 return constraint.contains(opcode);
             }
 
+            public boolean contains(int opcode, DexVersion dex) {
+                return version == dex && constraint.contains(opcode, dex);
+            }
+
             @Override
             public Integer opcode(DexInfo info) {
                 return version != info.dex() ? null : constraint.opcode(info);
@@ -936,6 +1063,10 @@ public enum Opcode {
                 return constraint.contains(opcode);
             }
 
+            public boolean contains(int opcode, DexVersion dex) {
+                return checkDexVersion(version, dex) && constraint.contains(opcode, dex);
+            }
+
             @Override
             public Integer opcode(DexInfo info) {
                 return !checkDexVersion(version, info.dex()) ? null : constraint.opcode(info);
@@ -953,6 +1084,10 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -974,6 +1109,10 @@ public enum Opcode {
                 return constraint.contains(opcode);
             }
 
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
             @Override
             public Integer opcode(DexInfo info) {
                 return !info.expanded() ? null : constraint.opcode(info);
@@ -986,11 +1125,38 @@ public enum Opcode {
         };
     }
 
+    private static Constraint experimentalLambda(Constraint constraint) {
+        return new Constraint() {
+            @Override
+            public boolean contains(int opcode) {
+                return constraint.contains(opcode);
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
+            }
+
+            @Override
+            public Integer opcode(DexInfo info) {
+                return !info.experimental_lambda() ? null : constraint.opcode(info);
+            }
+
+            @Override
+            public String toString() {
+                return "experimental-lambda -> {" + constraint + "}";
+            }
+        };
+    }
+
     private static Constraint art(Constraint constraint) {
         return new Constraint() {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -1010,6 +1176,10 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return constraint.contains(opcode);
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return constraint.contains(opcode, dex);
             }
 
             @Override
@@ -1033,6 +1203,10 @@ public enum Opcode {
             @Override
             public boolean contains(int opcode) {
                 return first.contains(opcode) || second.contains(opcode);
+            }
+
+            public boolean contains(int opcode, DexVersion dex) {
+                return first.contains(opcode, dex) || second.contains(opcode, dex);
             }
 
             @Override

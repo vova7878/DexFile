@@ -1,6 +1,9 @@
 package com.v7878.dex.util;
 
+import static com.v7878.dex.immutable.TypeId.OBJECT;
+
 import com.v7878.dex.immutable.FieldId;
+import com.v7878.dex.immutable.MethodId;
 import com.v7878.dex.immutable.TypeId;
 
 import java.io.Serializable;
@@ -39,6 +42,8 @@ public class Ids {
     public static final FieldId FLOAT_TYPE = FieldId.of(FLOAT_WRAPPER, "TYPE", CLASS);
     public static final FieldId LONG_TYPE = FieldId.of(LONG_WRAPPER, "TYPE", CLASS);
     public static final FieldId DOUBLE_TYPE = FieldId.of(DOUBLE_WRAPPER, "TYPE", CLASS);
+
+    public static final MethodId OBJECT_GET_CLASS = MethodId.of(OBJECT, "getClass", CLASS);
 
     public static final TypeId FAST_NATIVE = TypeId.ofName(
             "dalvik.annotation.optimization.FastNative");

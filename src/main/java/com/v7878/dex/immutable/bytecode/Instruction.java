@@ -3,13 +3,12 @@ package com.v7878.dex.immutable.bytecode;
 import com.v7878.dex.Opcode;
 import com.v7878.dex.immutable.bytecode.iface.InstructionI;
 
-public abstract sealed class Instruction implements InstructionI permits
-        ArrayPayload, InstructionN0t, InstructionN0x, InstructionN0ci,
-        InstructionN1i, InstructionN1p, InstructionN1x, InstructionN2x,
-        InstructionN1c, InstructionN1l, InstructionN1t, InstructionN2i,
-        InstructionN2c, InstructionN2t, InstructionN3x, InstructionNv4c,
-        InstructionNv5c, InstructionNrc, InstructionNv5cc, InstructionNrcc,
-        InstructionRaw0x, InstructionRaw0c, SwitchPayload {
+public abstract sealed class Instruction implements InstructionI permits ArrayPayload,
+        InstructionN0ci, InstructionN0t, InstructionN0x, InstructionN1c, InstructionN1i,
+        InstructionN1l, InstructionN1p, InstructionN1t, InstructionN1x, InstructionN2c,
+        InstructionN2i, InstructionN2t, InstructionN2x, InstructionN3x, InstructionNrc,
+        InstructionNrcc, InstructionNv4c, InstructionNv5c, InstructionNv5cc, InstructionNv5x,
+        InstructionRaw0c, InstructionRaw0tt, InstructionRaw0x, SwitchPayload {
     private final Opcode opcode;
 
     public Instruction(Opcode opcode) {

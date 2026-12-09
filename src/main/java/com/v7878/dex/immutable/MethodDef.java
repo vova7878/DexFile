@@ -9,6 +9,7 @@ import static com.v7878.dex.DexConstants.ACC_NATIVE;
 import static com.v7878.dex.DexConstants.ACC_STATIC;
 import static com.v7878.dex.DexConstants.ACC_SYNCHRONIZED;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.Internal;
 import com.v7878.dex.util.CollectionUtils;
@@ -20,7 +21,6 @@ import com.v7878.dex.util.ShortyUtils;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public final class MethodDef extends MemberDef implements Comparable<MethodDef> {
@@ -30,12 +30,14 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
     private final int access_flags;
     private final int hiddenapi_flags;
     private final MethodImplementation implementation;
-    private final NavigableSet<Annotation> annotations;
+    private final IndexedSet<Annotation> annotations;
+
+    private ProtoId proto; // not part of equals/hashCode/compareTo
 
     private MethodDef(
             String name, TypeId return_type, List<Parameter> parameters,
             int access_flags, int hiddenapi_flags, MethodImplementation implementation,
-            NavigableSet<Annotation> annotations) {
+            IndexedSet<Annotation> annotations) {
         this.name = Objects.requireNonNull(name);
         this.return_type = Objects.requireNonNull(return_type);
         // The Parameter constructor has already rejected void
@@ -43,14 +45,14 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
         this.access_flags = access_flags;
         this.hiddenapi_flags = hiddenapi_flags;
         this.implementation = implementation; // may be null
-        this.annotations = Objects.requireNonNull(annotations);
+        this.annotations = Objects.requireNonNull(annotations).freeze();
     }
 
     @Internal
     public static MethodDef unchecked(
             String name, TypeId return_type, List<Parameter> parameters,
             int access_flags, int hiddenapi_flags, MethodImplementation implementation,
-            NavigableSet<Annotation> annotations) {
+            IndexedSet<Annotation> annotations) {
         return new MethodDef(name, return_type, parameters,
                 access_flags, hiddenapi_flags, implementation, annotations);
     }
@@ -59,7 +61,7 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
     public static MethodDef raw(
             String name, TypeId return_type, List<Parameter> parameters,
             int access_flags, int hiddenapi_flags, MethodImplementation implementation,
-            NavigableSet<Annotation> annotations) {
+            IndexedSet<Annotation> annotations) {
         //noinspection DataFlowIssue
         access_flags = Preconditions.checkMethodAccessFlags(access_flags);
         //noinspection DataFlowIssue
@@ -164,7 +166,11 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
     }
 
     public ProtoId getProto() {
-        return ProtoId.raw(return_type, getParameterTypes());
+        ProtoId out = proto;
+        if (out == null) {
+            proto = out = ProtoId.raw(return_type, getParameterTypes());
+        }
+        return out;
     }
 
     public ProtoId callProto(TypeId declaring_class) {
@@ -177,11 +183,13 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
     }
 
     public String computeShorty() {
-        return ShortyUtils.getDefShorty(return_type, parameters);
+        return getProto().computeShorty();
     }
 
     public String computeFullShorty() {
-        return ShortyUtils.getDefShorty(return_type, parameters, access_flags);
+        String shorty = computeShorty();
+        if ((access_flags & ACC_STATIC) != 0) return shorty;
+        return shorty.charAt(0) + "L" + shorty.substring(1);
     }
 
     public int countInputRegisters() {
@@ -229,15 +237,21 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
     }
 
     @Override
-    public NavigableSet<Annotation> getAnnotations() {
+    public IndexedSet<Annotation> getAnnotations() {
         return annotations;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(getName(), getAccessFlags(), getHiddenApiFlags(),
-                getReturnType(), getParameters(), getImplementation(),
-                CollectionUtils.setHashCode(getAnnotations()));
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getName());
+        h = 31 * h + Integer.hashCode(getAccessFlags());
+        h = 31 * h + Integer.hashCode(getHiddenApiFlags());
+        h = 31 * h + Objects.hashCode(getReturnType());
+        h = 31 * h + Objects.hashCode(getParameters());
+        h = 31 * h + Objects.hashCode(getImplementation());
+        h = 31 * h + Objects.hashCode(getAnnotations());
+        return h;
     }
 
     @Override

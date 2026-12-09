@@ -113,4 +113,9 @@ class MUTF8 {
         encode(out, s);
         out.writeByte(0);
     }
+
+    public static void writeMUTF8Data(RandomOutput out, String s) {
+        encode(out, s);
+        out.writeByte(0);
+    }
 }

@@ -5,6 +5,7 @@ import static com.v7878.dex.DexIO.ClassHeader;
 import static com.v7878.dex.immutable.TypeId.OBJECT;
 import static com.v7878.dex.immutable.TypeId.V;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
 import com.v7878.dex.Internal;
 import com.v7878.dex.util.CollectionUtils;
@@ -16,7 +17,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.Objects;
 
 public final class ClassDef implements Annotatable, ClassHeader {
@@ -27,9 +27,15 @@ public final class ClassDef implements Annotatable, ClassHeader {
     // redefined
     private final List<TypeId> interfaces;
     private final String source_file;
-    private final NavigableSet<FieldDef> fields;
-    private final NavigableSet<MethodDef> methods;
-    private final NavigableSet<Annotation> annotations;
+    private final IndexedSet<FieldDef> fields;
+    private final IndexedSet<MethodDef> methods;
+    private final IndexedSet<Annotation> annotations;
+
+    // Lazy views of the four member subsets, like MethodDef.proto
+    private IndexedSet<FieldDef> static_fields_view;
+    private IndexedSet<FieldDef> instance_fields_view;
+    private IndexedSet<MethodDef> direct_methods_view;
+    private IndexedSet<MethodDef> virtual_methods_view;
 
     // Remove duplicates but keep order
     private static List<TypeId> toInterfacesList(Iterable<TypeId> interfaces) {
@@ -59,14 +65,14 @@ public final class ClassDef implements Annotatable, ClassHeader {
     }
 
     private ClassDef(TypeId type, int access_flags, TypeId superclass, List<TypeId> interfaces,
-                     String source_file, NavigableSet<FieldDef> fields,
-                     NavigableSet<MethodDef> methods, NavigableSet<Annotation> annotations) {
+                     String source_file, IndexedSet<FieldDef> fields,
+                     IndexedSet<MethodDef> methods, IndexedSet<Annotation> annotations) {
         // null checks first, as in the other factories
         this.type = Objects.requireNonNull(type);
         this.interfaces = Objects.requireNonNull(interfaces);
-        this.fields = Objects.requireNonNull(fields);
-        this.methods = Objects.requireNonNull(methods);
-        this.annotations = Objects.requireNonNull(annotations);
+        this.fields = Objects.requireNonNull(fields).freeze();
+        this.methods = Objects.requireNonNull(methods).freeze();
+        this.annotations = Objects.requireNonNull(annotations).freeze();
         this.access_flags = Preconditions.checkClassAccessFlags(access_flags);
         checkClassType(type, "class type");
         if (superclass != null) {
@@ -94,8 +100,8 @@ public final class ClassDef implements Annotatable, ClassHeader {
     @Internal
     public static ClassDef raw(
             TypeId type, int access_flags, TypeId superclass, List<TypeId> interfaces,
-            String source_file, NavigableSet<FieldDef> fields,
-            NavigableSet<MethodDef> methods, NavigableSet<Annotation> annotations) {
+            String source_file, IndexedSet<FieldDef> fields,
+            IndexedSet<MethodDef> methods, IndexedSet<Annotation> annotations) {
         Objects.requireNonNull(interfaces);
         // raw() skips the copying of the collections, but the interface list
         // is rebuilt anyway: duplicates there would produce an invalid class_def.
@@ -147,12 +153,16 @@ public final class ClassDef implements Annotatable, ClassHeader {
         return source_file;
     }
 
-    public NavigableSet<FieldDef> getFields() {
+    public IndexedSet<FieldDef> getFields() {
         return fields;
     }
 
-    public NavigableSet<FieldDef> getStaticFields() {
-        return MemberUtils.getStaticFieldsSubset(getFields());
+    public IndexedSet<FieldDef> getStaticFields() {
+        var out = static_fields_view;
+        if (out == null) {
+            static_fields_view = out = MemberUtils.getStaticFieldsSubset(fields);
+        }
+        return out;
     }
 
     public FieldDef findStaticField(String name, TypeId type) {
@@ -166,8 +176,12 @@ public final class ClassDef implements Annotatable, ClassHeader {
         return findStaticField(id.getName(), id.getType());
     }
 
-    public NavigableSet<FieldDef> getInstanceFields() {
-        return MemberUtils.getInstanceFieldsSubset(getFields());
+    public IndexedSet<FieldDef> getInstanceFields() {
+        var out = instance_fields_view;
+        if (out == null) {
+            instance_fields_view = out = MemberUtils.getInstanceFieldsSubset(fields);
+        }
+        return out;
     }
 
     public FieldDef findInstanceField(String name, TypeId type) {
@@ -200,12 +214,16 @@ public final class ClassDef implements Annotatable, ClassHeader {
         return findField(id.getName(), id.getType());
     }
 
-    public NavigableSet<MethodDef> getMethods() {
+    public IndexedSet<MethodDef> getMethods() {
         return methods;
     }
 
-    public NavigableSet<MethodDef> getDirectMethods() {
-        return MemberUtils.getDirectMethodsSubset(getMethods());
+    public IndexedSet<MethodDef> getDirectMethods() {
+        var out = direct_methods_view;
+        if (out == null) {
+            direct_methods_view = out = MemberUtils.getDirectMethodsSubset(methods);
+        }
+        return out;
     }
 
     public MethodDef findDirectMethod(String name, ProtoId proto) {
@@ -223,8 +241,12 @@ public final class ClassDef implements Annotatable, ClassHeader {
         return findDirectMethod("<clinit>", ProtoId.of(V));
     }
 
-    public NavigableSet<MethodDef> getVirtualMethods() {
-        return MemberUtils.getVirtualMethodsSubset(getMethods());
+    public IndexedSet<MethodDef> getVirtualMethods() {
+        var out = virtual_methods_view;
+        if (out == null) {
+            virtual_methods_view = out = MemberUtils.getVirtualMethodsSubset(methods);
+        }
+        return out;
     }
 
     public MethodDef findVirtualMethod(String name, ProtoId proto) {
@@ -258,7 +280,7 @@ public final class ClassDef implements Annotatable, ClassHeader {
     }
 
     @Override
-    public NavigableSet<Annotation> getAnnotations() {
+    public IndexedSet<Annotation> getAnnotations() {
         return annotations;
     }
 
@@ -288,11 +310,16 @@ public final class ClassDef implements Annotatable, ClassHeader {
 
     @Override
     public int hashCode() {
-        return Objects.hash(getType(), getAccessFlags(), getSuperclass(),
-                getInterfaces(), getSourceFile(),
-                CollectionUtils.setHashCode(getFields()),
-                CollectionUtils.setHashCode(getMethods()),
-                CollectionUtils.setHashCode(getAnnotations()));
+        int h = 1;
+        h = 31 * h + Objects.hashCode(getType());
+        h = 31 * h + Integer.hashCode(getAccessFlags());
+        h = 31 * h + Objects.hashCode(getSuperclass());
+        h = 31 * h + Objects.hashCode(getInterfaces());
+        h = 31 * h + Objects.hashCode(getSourceFile());
+        h = 31 * h + Objects.hashCode(getFields());
+        h = 31 * h + Objects.hashCode(getMethods());
+        h = 31 * h + Objects.hashCode(getAnnotations());
+        return h;
     }
 
     @Override

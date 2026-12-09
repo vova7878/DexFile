@@ -5,6 +5,7 @@ import static com.v7878.dex.DexConstants.ACC_PRIVATE;
 import static com.v7878.dex.DexConstants.ACC_STATIC;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
 
+import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntMap;
 import com.v7878.collections.IntSet;
 import com.v7878.dex.AccessFlag;
@@ -63,7 +64,9 @@ import com.v7878.dex.immutable.bytecode.InstructionNrcc;
 import com.v7878.dex.immutable.bytecode.InstructionNv4c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5cc;
+import com.v7878.dex.immutable.bytecode.InstructionNv5x;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0c;
+import com.v7878.dex.immutable.bytecode.InstructionRaw0tt;
 import com.v7878.dex.immutable.bytecode.InstructionRaw0x;
 import com.v7878.dex.immutable.bytecode.SwitchElement;
 import com.v7878.dex.immutable.bytecode.SwitchPayload;
@@ -105,7 +108,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
-import java.util.NavigableSet;
 import java.util.StringJoiner;
 import java.util.TreeMap;
 
@@ -126,8 +128,7 @@ import java.util.TreeMap;
  * <p>
  * Raw instructions print live as {@code raw 0xN} and
  * {@code raw-ref ...} and re-parse. The instructions the label
- * grammar cannot express – legacy {@code m-packed-switch} and
- * {@code m-sparse-switch}, off-boundary or out-of-range targets, orphan
+ * grammar cannot express – off-boundary or out-of-range targets, orphan
  * payloads – are printed commented out
  * with a {@code nop} appended, so the output always re-parses. With
  * {@link SmaliOptions#hasRelativeOffsets()} everything prints live with raw
@@ -319,7 +320,7 @@ public final class SmaliPrinter {
         }
     }
 
-    private void printAnnotations(NavigableSet<Annotation> annotations) {
+    private void printAnnotations(IndexedSet<Annotation> annotations) {
         boolean first = true;
         for (Annotation annotation : annotations) {
             if (!first) {
@@ -351,7 +352,7 @@ public final class SmaliPrinter {
         out.append(".end subannotation");
     }
 
-    private void printElements(NavigableSet<AnnotationElement> elements) {
+    private void printElements(IndexedSet<AnnotationElement> elements) {
         for (AnnotationElement element : elements) {
             out.simpleName(element.getName());
             out.append(" = ");
@@ -760,12 +761,6 @@ public final class SmaliPrinter {
             Opcode op = insn.getOpcode();
 
             if (op.hasPayload()) {
-                // TODO: the legacy m-packed/m-sparse switch has no parser support
-                if (!anyMode && (op == Opcode.M_PACKED_SWITCH
-                        || op == Opcode.M_SPARSE_SWITCH)) {
-                    fallback[i] = true;
-                    continue;
-                }
                 int target = address[i]
                         + ((InstructionN1t) insn).getBranchOffset();
                 int p = findPayload(insns, address, isPayload, target);
@@ -801,6 +796,21 @@ public final class SmaliPrinter {
                 }
                 internLabel(target,
                         op.isUnconditionalBranch() ? "goto_" : "cond_");
+            }
+            if (insn instanceof InstructionRaw0tt rawBranch) {
+                // both operands are branch offsets; a target the label
+                // grammar cannot express prints commented out
+                if (anyMode) {
+                    continue;
+                }
+                int dstTarget = address[i] + rawBranch.getDstOffset();
+                int srcTarget = address[i] + rawBranch.getSrcOffset();
+                if (!anchors.contains(dstTarget) || !anchors.contains(srcTarget)) {
+                    fallback[i] = true;
+                    continue;
+                }
+                internLabel(dstTarget, "goto_");
+                internLabel(srcTarget, "goto_");
             }
         }
 
@@ -1375,6 +1385,15 @@ public final class SmaliPrinter {
                 out.append(", ");
                 printRegister(i.getRegister3(), totalRegs, fullParams);
             }
+            case Format25x -> {
+                var i = (InstructionNv5x) insn;
+                out.append(' ');
+                printRegister(i.getClosureRegister(), totalRegs, fullParams);
+                out.append(", ");
+                int[] regs = {i.getRegister1(), i.getRegister2(),
+                        i.getRegister3(), i.getRegister4()};
+                printRegisters(regs, i.getRegisterCount(), totalRegs, fullParams);
+            }
             case Format34c -> {
                 var i = (InstructionNv4c) insn;
                 out.append(' ');
@@ -1432,6 +1451,13 @@ public final class SmaliPrinter {
                 out.append(' ');
                 printReference(i.getReferenceType1(), i.getReference1(), op);
             }
+            case FormatRaw10tt, FormatRaw20tt, FormatWrapper50tt -> {
+                var i = (InstructionRaw0tt) insn;
+                out.append(' ');
+                printRawBranch(addr, i.getDstOffset(), relative);
+                out.append(", ");
+                printRawBranch(addr, i.getSrcOffset(), relative);
+            }
             // payloads
             default -> throw shouldNotReachHere();
         }
@@ -1452,6 +1478,21 @@ public final class SmaliPrinter {
                     "No label at offset " + offset + " from address " + addr);
         }
         var label = byPrefix.get(unconditional ? "goto_" : "cond_");
+        out.append(':');
+        printLabelName(label);
+    }
+
+    private void printRawBranch(int addr, int offset, boolean relative) {
+        if (relative) {
+            out.offset(offset);
+            return;
+        }
+        var byPrefix = labels.get(addr + offset);
+        if (byPrefix == null) {
+            throw new IllegalStateException(
+                    "No label at offset " + offset + " from address " + addr);
+        }
+        var label = byPrefix.get("goto_");
         out.append(':');
         printLabelName(label);
     }
