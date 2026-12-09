@@ -53,7 +53,6 @@ import java.util.Objects;
  * mark the file needs, the string index is then final, and the second
  * walk builds the member containers of the 007/009 model so that
  * instruction fixups already see the final string indexes.
- * string indexes.
  * <p>
  * Annotations are not pooled: the two formats have no annotation
  * structures, so they drop silently. The only annotation content

@@ -141,7 +141,7 @@ public class InstructionReader {
             case FIELD -> context.getField(index);
             case METHOD -> context.getMethod(index);
             case PROTO -> context.getProto(index);
-            case CLASS_DEF -> context.getClassHeader(index).type();
+            case CLASS_DEF -> context.getClassHeader(index).getType();
             case CALLSITE -> context.getCallSite(index);
             case METHOD_HANDLE -> context.getMethodHandle(index);
             case RAW_INDEX -> index;

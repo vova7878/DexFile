@@ -22,6 +22,10 @@ import com.v7878.dex.raw.DexWriter;
 import com.v7878.dex.raw.MapItem;
 import com.v7878.dex.raw.SharedData;
 import com.v7878.dex.raw.WriterUtils;
+import com.v7878.dex.raw.legacy.Dex007Reader.ClassDefHeader007;
+import com.v7878.dex.raw.legacy.Dex009Reader.ClassDefHeader009;
+import com.v7878.dex.raw.legacy.Dex012Reader.ClassDefHeader012;
+import com.v7878.dex.raw.legacy.Dex013Reader.ClassDefHeader013;
 import com.v7878.dex.raw.legacy.LegacyDexWriter;
 import com.v7878.dex.util.EmptyArrays;
 
@@ -42,7 +46,8 @@ public final class DexIO {
         int offset();
     }
 
-    public sealed interface ClassHeader extends Annotatable permits ClassDef, ClassDefHeader {
+    public sealed interface ClassHeader extends Annotatable permits ClassDef, ClassDefHeader,
+            ClassDefHeader007, ClassDefHeader009, ClassDefHeader012, ClassDefHeader013 {
         TypeId getType();
 
         int getAccessFlags();

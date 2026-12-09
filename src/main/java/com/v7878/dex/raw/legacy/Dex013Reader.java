@@ -25,6 +25,7 @@ import com.v7878.collections.ArrayIndexedSet;
 import com.v7878.collections.IndexedSet;
 import com.v7878.collections.IntMap;
 import com.v7878.dex.AnnotationVisibility;
+import com.v7878.dex.DexIO.ClassHeader;
 import com.v7878.dex.immutable.Annotation;
 import com.v7878.dex.immutable.AnnotationElement;
 import com.v7878.dex.immutable.ClassDef;
@@ -75,6 +76,39 @@ import java.util.Collections;
 import java.util.List;
 
 public class Dex013Reader {
+    public record ClassDefHeader013(
+            TypeId type, int access_flags,
+            TypeId superclass, List<TypeId> interfaces,
+            AnnotationDirectory annotations,
+            int static_fields_off, int instance_fields_off,
+            int direct_methods_off, int virtual_methods_off
+    ) implements ClassHeader {
+        @Override
+        public TypeId getType() {
+            return type;
+        }
+
+        @Override
+        public int getAccessFlags() {
+            return access_flags;
+        }
+
+        @Override
+        public TypeId getSuperclass() {
+            return superclass;
+        }
+
+        @Override
+        public List<TypeId> getInterfaces() {
+            return interfaces;
+        }
+
+        @Override
+        public IndexedSet<Annotation> getAnnotations() {
+            return annotations.class_annotations();
+        }
+    }
+
     public static List<TypeId> readTypeList(DexReader reader, int offset) {
         var in = reader.dataAt(offset);
         int size = in.readSmallUInt();
@@ -364,7 +398,7 @@ public class Dex013Reader {
         return list;
     }
 
-    public static ClassDef readClassDef(DexReader reader, int index, int offset) {
+    public static ClassHeader readClassDefHeader(DexReader reader, int index, int offset) {
         var in = reader.mainAt(offset);
 
         int class_idx = in.readSmallUInt();
@@ -389,6 +423,24 @@ public class Dex013Reader {
         List<TypeId> interfaces = interfaces_off == NO_OFFSET ?
                 List.of() : reader.getTypeList(interfaces_off);
 
+        return new ClassDefHeader013(clazz, access_flags, superclass, interfaces, annotations,
+                static_fields_off, instance_fields_off, direct_methods_off, virtual_methods_off);
+    }
+
+    public static ClassDefHeader013 getClassDefHeader(DexReader reader, int index) {
+        return (ClassDefHeader013) reader.getClassHeader(index);
+    }
+
+    public static ClassDef readClassDef(DexReader reader, int index, int offset) {
+        var pre_def = getClassDefHeader(reader, index);
+
+        int static_fields_off = pre_def.static_fields_off();
+        int instance_fields_off = pre_def.instance_fields_off();
+        int direct_methods_off = pre_def.direct_methods_off();
+        int virtual_methods_off = pre_def.virtual_methods_off();
+
+        var annotations = pre_def.annotations();
+
         List<FieldDef> static_fields = static_fields_off == NO_OFFSET ?
                 null : readFieldDefList(reader, static_fields_off, true,
                 annotations.field_annotations());
@@ -402,7 +454,8 @@ public class Dex013Reader {
                 null : readMethodDefList(reader, virtual_methods_off, false,
                 annotations.method_annotations(), annotations.parameter_annotations());
 
-        return ClassDef.raw(clazz, access_flags, superclass, interfaces, null,
+        return ClassDef.raw(pre_def.type(), pre_def.access_flags(), pre_def.superclass(),
+                pre_def.interfaces(), null,
                 MemberUtils.mergeFields(static_fields, instance_fields),
                 MemberUtils.mergeMethods(direct_methods, virtual_methods),
                 annotations.class_annotations());
