@@ -12,8 +12,8 @@ into four bytes plus an optional preheader, moves the debug info offset of a met
 item into a per-method lookup table, deduplicates items and lets several files share one data
 section, and redefines the checksum.
 
-The legacy format, in versions `009` and `013`, is one flat file without a `map_list` or
-`endian_tag`: the header locates the sections, and the members of a class are carried by four
+The legacy format, in versions `007`, `009`, `012`, and `013`, is one flat file without a `map_list`
+or `endian_tag`: the header locates the sections, and the members of a class are carried by four
 uniform lists referenced from its definition.
 
 The instruction set and its encodings are specified by the companion documents
@@ -87,7 +87,7 @@ separately placed data section; the two are specified below.
 | proto_ids      | proto_id_item[]      | method prototype identifiers list. These are identifiers for all prototypes referred to by this file. This list must be sorted in return-type (by `type_id` index) major order, and then by argument list (lexicographic ordering, individual arguments ordered by `type_id` index). The list must not contain any duplicate entries.                                                                 |
 | field_ids      | field_id_item[]      | field identifiers list. These are identifiers for all fields referred to by this file, whether defined in the file or not. This list must be sorted, where the defining type (by `type_id` index) is the major order, field name (by `string_id` index) is the intermediate order, and type (by `type_id` index) is the minor order. The list must not contain any duplicate entries.                 |
 | method_ids     | method_id_item[]     | method identifiers list. These are identifiers for all methods referred to by this file, whether defined in the file or not. This list must be sorted, where the defining type (by `type_id` index) is the major order, method name (by `string_id` index) is the intermediate order, and method prototype (by `proto_id` index) is the minor order. The list must not contain any duplicate entries. |
-| class_defs     | class_def_item[]     | class definitions list. The classes must be ordered such that a given class's superclass and implemented interfaces appear in the list earlier than the referring class. Furthermore, it is invalid for a definition for the same-named class to appear more than once in the list.                                                                                                                   |
+| class_defs     | class_def_item[]     | class definitions list. From version `037` on, the classes must be ordered such that a given class's superclass and implemented interfaces appear in the list earlier than the referring class; in every other version the order is the writer's choice, and nothing requires or checks it. It is invalid for a definition for the same-named class to appear more than once in the list.             |
 | call_site_ids  | call_site_id_item[]  | call site identifiers list. These are identifiers for all call sites referred to by this file, whether defined in the file or not. This list must be sorted in ascending order of `call_site_off`.                                                                                                                                                                                                    |
 | method_handles | method_handle_item[] | method handles list. A list of all method handles referred to by this file, whether defined in the file or not. This list is not sorted and may contain duplicates which will logically correspond to different method handle instances.                                                                                                                                                              |
 | data           | ubyte[]              | data area, containing all the support data for the tables listed above. Different items have different alignment requirements, and padding bytes are inserted before each item if necessary to achieve proper alignment.                                                                                                                                                                              |
@@ -146,30 +146,35 @@ A compact file is exactly these two parts:
 
 ### Legacy file layout
 
-A version `009` or `013` file is always little-endian, and the header carries no `endian_tag`. There
-is no `map_list` and no `proto_ids`, `call_site_ids`, or `method_handles` section: version `009`
-locates the five identifier and definition tables through header fields and everything else through
-the offsets stored in items, while version `013` additionally gives the size and the offset of each
-of its four data areas. An offset of `0` means that the target is absent; an empty section has size
-`0` and offset `0`. Version `009` uses no LEB128 encodings; version `013` uses LEB128 only inside
-`debug_info_item` and the annotation structures. Version `009` carries no annotation structures and
-no debug info item.
+A version `007`, `009`, `012`, or `013` file is always little-endian, and the header carries no
+`endian_tag`. There is no `map_list` and no `proto_ids`, `call_site_ids`, or `method_handles`
+section: versions `007` and `009` locate the five identifier and definition tables through header
+fields and everything else through the offsets stored in items, while versions `012` and `013`
+additionally give the size and the offset of each of their four data areas. An offset of `0` means
+that the target is absent; an empty section has size `0` and offset `0`. Versions `007` and `009`
+use no LEB128 encodings; versions `012` and `013` use LEB128 only inside `debug_info_item` and the
+annotation structures. Versions `007` and `009` carry no annotation structures and no debug info
+item.
 
-| Name        | Format                                                                        | Description                                                                                                                                                                                                                                                                |
-|-------------|-------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| header      | legacy header_item                                                            | the header: `0x5c` (92) bytes in version `009`, `0x7c` (124) bytes in version `013`                                                                                                                                                                                        |
-| string_ids  | legacy string_id_item[]                                                       | string identifiers list, 8 bytes per entry                                                                                                                                                                                                                                 |
-| type_ids    | legacy class_id_item[] (version `009`); legacy type_id_item[] (version `013`) | type identifiers list, 4 bytes per entry, in arbitrary order                                                                                                                                                                                                               |
-| field_ids   | legacy field_id_item[]                                                        | field identifiers list, 12 bytes per entry, sorted by defining type, name, and descriptor                                                                                                                                                                                  |
-| method_ids  | legacy method_id_item[]                                                       | method identifiers list, 12 bytes per entry, sorted by defining type, name, and descriptor                                                                                                                                                                                 |
-| class_defs  | legacy class_def_item[]                                                       | class definitions list, 32 bytes per entry in version `009` and 36 in version `013`; a class's superclass and implemented interfaces appear earlier than the class itself, and a class is defined at most once                                                             |
-| word_data   | items                                                                         | data area, aligned to 8 bytes: type lists, the per-class member lists, exception handler lists, and code items; in version `009` also position lists and local variable lists; in version `013` also annotation directories, annotation sets, and annotation set ref lists |
-| codes       | items                                                                         | data area, aligned to 4 bytes: instruction arrays                                                                                                                                                                                                                          |
-| string_data | items                                                                         | data area, byte-aligned: string data, sorted by string content                                                                                                                                                                                                             |
-| byte_data   | items                                                                         | data area, byte-aligned, version `013` only: debug info items and annotation items                                                                                                                                                                                         |
+| Name        | Format                                                                    | Description                                                                                                                                                                                                                                                                |
+|-------------|---------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| header      | legacy header_item                                                        | the header: `0x5c` (92) bytes in versions `007` and `009`, `0x7c` (124) bytes in versions `012` and `013`                                                                                                                                                                  |
+| string_ids  | legacy string_id_item[]                                                   | string identifiers list, 8 bytes per entry                                                                                                                                                                                                                                 |
+| type_ids    | legacy class_id_item[] (`007`/`009`); legacy type_id_item[] (`012`/`013`) | type identifiers list, 4 bytes per entry, in arbitrary order                                                                                                                                                                                                               |
+| field_ids   | legacy field_id_item[]                                                    | field identifiers list, 12 bytes per entry, sorted by defining type, name, and descriptor                                                                                                                                                                                  |
+| method_ids  | legacy method_id_item[]                                                   | method identifiers list, 12 bytes per entry, sorted by defining type, name, and descriptor                                                                                                                                                                                 |
+| class_defs  | legacy class_def_item[]                                                   | class definitions list, 32 bytes per entry in versions `007` and `009` and 36 in versions `012` and `013`; the order is the writer's choice; nothing requires or checks it; a class is defined at most once                                                                |
+| word_data   | items                                                                     | data area, aligned to 8 bytes: type lists, per-class member lists, exception handler lists, and code items; version `009` adds position lists and local variable lists; versions `012` and `013` add annotation directories, annotation sets, and annotation set ref lists |
+| codes       | items                                                                     | data area, aligned to 4 bytes: instruction arrays                                                                                                                                                                                                                          |
+| string_data | items                                                                     | data area, byte-aligned: string data, sorted by string content                                                                                                                                                                                                             |
+| byte_data   | items                                                                     | data area, byte-aligned, versions `012` and `013` only: debug info items and annotation items                                                                                                                                                                              |
 
 The sections follow in the order above, each aligned to its requirement with zero padding. The items
-of `word_data`, `codes`, and `byte_data` have no prescribed order.
+of `word_data`, `codes`, and `byte_data` have no prescribed order. A version `007` file carries one
+data area in place of the four: it holds the member lists and type lists, the code items, the debug
+tables, the instruction arrays, and the string data in this order, with interleaving between items
+of one kind allowed; every structure is 4-byte aligned, and the string data, unaligned and sorted by
+content, ends at `file_size`.
 
 ### Offset bases
 
@@ -233,7 +238,7 @@ depends on them. Beyond the header layout described for version `041`, the versi
 the verification rules described for version `037`.
 
 **Note:** Version `041` adds the [container format](#container-format) described under File layout.
-It appeared in Android 16 and is *experimental*, so it should not be used for production code.
+It appeared in Android 15.
 
 **Note:** Version `040` extends the set of allowed characters in *SimpleName* with space characters;
 it appeared in Android 10.0.
@@ -266,18 +271,24 @@ format whose expanded opcodes allowed more than 65535 elements in some sections.
 software releases. For example, version `009` was used for the M3 releases of the Android platform
 (November–December 2007), and version `013` was used for the M5 releases of the Android platform
 (February–March 2008). In several respects, these earlier versions of the format differ
-significantly from the later versions.
+significantly from the later versions. The legacy versions map onto the pre-release milestones:
+`007` is the M1 system (June 2007), `009` the M2 and M3 systems, `012` the M4 engineering build
+(January 2008), and `013` the M5 releases.
 
 **Note:** Compact dex is an internal ART format that exists from Android 9 through Android 15 (API
 28–35).
 
 #### Embedded in legacy header_item
 
-A legacy file carries one of two magic values.
+A legacy file carries one of four magic values.
 
 ```
+ubyte[8] DEX_FILE_MAGIC_007 = { 0x64 0x65 0x78 0x0a 0x30 0x30 0x37 0x00 }
+                          = "dex\n007\0"
 ubyte[8] DEX_FILE_MAGIC_009 = { 0x64 0x65 0x78 0x0a 0x30 0x30 0x39 0x00 }
                           = "dex\n009\0"
+ubyte[8] DEX_FILE_MAGIC_012 = { 0x64 0x65 0x78 0x0a 0x30 0x31 0x32 0x00 }
+                          = "dex\n012\0"
 ubyte[8] DEX_FILE_MAGIC_013 = { 0x64 0x65 0x78 0x0a 0x30 0x31 0x33 0x00 }
                           = "dex\n013\0"
 ```
@@ -345,39 +356,40 @@ uint NO_INDEX = 0xffffffff;    // == -1 if treated as a signed int
 Bitfields of these flags are used to indicate the accessibility and overall properties of classes
 and class members.
 
-| Name                      | Value   | For Classes (and `InnerClass` annotations)                   | For Fields                                                  | For Methods                                                                                                                                       |
-|---------------------------|---------|--------------------------------------------------------------|-------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
-| ACC_PUBLIC                | 0x1     | `public`: visible everywhere                                 | `public`: visible everywhere                                | `public`: visible everywhere                                                                                                                      |
-| ACC_PRIVATE               | 0x2     | *`private`: only visible to defining class                   | `private`: only visible to defining class                   | `private`: only visible to defining class                                                                                                         |
-| ACC_PROTECTED             | 0x4     | *`protected`: visible to package and subclasses              | `protected`: visible to package and subclasses              | `protected`: visible to package and subclasses                                                                                                    |
-| ACC_STATIC                | 0x8     | *`static`: is not constructed with an outer `this` reference | `static`: global to defining class                          | `static`: does not take a `this` argument                                                                                                         |
-| ACC_FINAL                 | 0x10    | `final`: not subclassable                                    | `final`: immutable after construction                       | `final`: not overridable                                                                                                                          |
-| ACC_SUPER                 | 0x20    | present in every runtime, ignored, has no function           |                                                             |                                                                                                                                                   |
-| ACC_SYNCHRONIZED          | 0x20    |                                                              |                                                             | `synchronized`: the associated lock is automatically acquired around the call. **Note:** `035`+ only with `ACC_NATIVE`; no effect in `009`/`013`. |
-| ACC_VOLATILE              | 0x40    |                                                              | `volatile`: special access rules to help with thread safety |                                                                                                                                                   |
-| ACC_BRIDGE                | 0x40    |                                                              |                                                             | bridge method, added automatically by compiler as a type-safe bridge                                                                              |
-| ACC_TRANSIENT             | 0x80    |                                                              | `transient`: not to be saved by default serialization       |                                                                                                                                                   |
-| ACC_VARARGS               | 0x80    |                                                              |                                                             | last argument should be treated as a "rest" argument by compiler                                                                                  |
-| ACC_NATIVE                | 0x100   |                                                              |                                                             | `native`: implemented in native code                                                                                                              |
-| ACC_INTERFACE             | 0x200   | `interface`: multiply-implementable abstract class           |                                                             |                                                                                                                                                   |
-| ACC_ABSTRACT              | 0x400   | `abstract`: not directly instantiable                        |                                                             | `abstract`: unimplemented by this class                                                                                                           |
-| ACC_STRICT                | 0x800   |                                                              |                                                             | `strictfp`: strict rules for floating-point arithmetic                                                                                            |
-| ACC_SYNTHETIC             | 0x1000  | not directly defined in source code                          | not directly defined in source code                         | not directly defined in source code                                                                                                               |
-| ACC_ANNOTATION            | 0x2000  | declared as an annotation class                              |                                                             |                                                                                                                                                   |
-| ACC_ENUM                  | 0x4000  | declared as an enumerated type                               | declared as an enumerated value                             |                                                                                                                                                   |
-| ACC_MANDATED              | 0x8000  |                                                              |                                                             |                                                                                                                                                   |
-| ACC_CONSTRUCTOR           | 0x10000 |                                                              |                                                             | constructor method (class or instance initializer); `035`+ only                                                                                   |
-| ACC_VERIFIED              | 0x10000 | dalvik and odex only                                         |                                                             |                                                                                                                                                   |
-| ACC_DECLARED_SYNCHRONIZED | 0x20000 |                                                              |                                                             | declared `synchronized`, recorded for reflection only, no effect on execution. `035`+ only                                                        |
-| ACC_OPTIMIZED             | 0x20000 | dalvik and odex only                                         |                                                             |                                                                                                                                                   |
+| Name                      | Value   | For Classes (and `InnerClass` annotations)                   | For Fields                                                  | For Methods                                                                                                                                     |
+|---------------------------|---------|--------------------------------------------------------------|-------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|
+| ACC_PUBLIC                | 0x1     | `public`: visible everywhere                                 | `public`: visible everywhere                                | `public`: visible everywhere                                                                                                                    |
+| ACC_PRIVATE               | 0x2     | *`private`: only visible to defining class                   | `private`: only visible to defining class                   | `private`: only visible to defining class                                                                                                       |
+| ACC_PROTECTED             | 0x4     | *`protected`: visible to package and subclasses              | `protected`: visible to package and subclasses              | `protected`: visible to package and subclasses                                                                                                  |
+| ACC_STATIC                | 0x8     | *`static`: is not constructed with an outer `this` reference | `static`: global to defining class                          | `static`: does not take a `this` argument                                                                                                       |
+| ACC_FINAL                 | 0x10    | `final`: not subclassable                                    | `final`: immutable after construction                       | `final`: not overridable                                                                                                                        |
+| ACC_SUPER                 | 0x20    | present in every runtime, ignored, has no function           |                                                             |                                                                                                                                                 |
+| ACC_SYNCHRONIZED          | 0x20    |                                                              |                                                             | `synchronized`: the associated lock is automatically acquired around the call. **Note:** `035`+ only with `ACC_NATIVE`; no effect before `035`. |
+| ACC_VOLATILE              | 0x40    |                                                              | `volatile`: special access rules to help with thread safety |                                                                                                                                                 |
+| ACC_BRIDGE                | 0x40    |                                                              |                                                             | bridge method, added automatically by compiler as a type-safe bridge                                                                            |
+| ACC_TRANSIENT             | 0x80    |                                                              | `transient`: not to be saved by default serialization       |                                                                                                                                                 |
+| ACC_VARARGS               | 0x80    |                                                              |                                                             | last argument should be treated as a "rest" argument by compiler                                                                                |
+| ACC_NATIVE                | 0x100   |                                                              |                                                             | `native`: implemented in native code                                                                                                            |
+| ACC_INTERFACE             | 0x200   | `interface`: multiply-implementable abstract class           |                                                             |                                                                                                                                                 |
+| ACC_ABSTRACT              | 0x400   | `abstract`: not directly instantiable                        |                                                             | `abstract`: unimplemented by this class                                                                                                         |
+| ACC_STRICT                | 0x800   |                                                              |                                                             | `strictfp`: strict rules for floating-point arithmetic                                                                                          |
+| ACC_SYNTHETIC             | 0x1000  | not directly defined in source code                          | not directly defined in source code                         | not directly defined in source code                                                                                                             |
+| ACC_ANNOTATION            | 0x2000  | declared as an annotation class                              |                                                             |                                                                                                                                                 |
+| ACC_ENUM                  | 0x4000  | declared as an enumerated type                               | declared as an enumerated value                             |                                                                                                                                                 |
+| ACC_MANDATED              | 0x8000  |                                                              |                                                             |                                                                                                                                                 |
+| ACC_CONSTRUCTOR           | 0x10000 |                                                              |                                                             | constructor method (class or instance initializer); `035`+ only                                                                                 |
+| ACC_VERIFIED              | 0x10000 | dalvik and odex only                                         |                                                             |                                                                                                                                                 |
+| ACC_DECLARED_SYNCHRONIZED | 0x20000 |                                                              |                                                             | declared `synchronized`, recorded for reflection only, no effect on execution. `035`+ only                                                      |
+| ACC_OPTIMIZED             | 0x20000 | dalvik and odex only                                         |                                                             |                                                                                                                                                 |
 
 \* Only allowed on `InnerClass` annotations, and must never be set in a `class_def_item`.
 
-**Note:** `ACC_SUPER` has no function: the runtime accepts the bit in class definitions and ignores it.
+**Note:** `ACC_SUPER` has no function: the runtime accepts the bit in class definitions and ignores
+it.
 
-**Note:** `ACC_SYNCHRONIZED` is valid only on a `native` method in `035`+, where the runtime acquires
-the associated lock around the native call; in `009`/`013` the bit has no effect: the era's compiler
-clears the flag, and the milestone runtimes have no native-sync bridge.
+**Note:** `ACC_SYNCHRONIZED` is valid only on a `native` method in `035`+, where the runtime
+acquires the associated lock around the native call; in `007`/`009`/`012`/`013` the bit has no
+effect: the era's compiler clears the flag, and the milestone runtimes have no native-sync bridge.
 
 **Note:** `ACC_DECLARED_SYNCHRONIZED` is a reflection-only record introduced with the `035` era: the
 compiler sets it on a non-native method whose `synchronized` modifier it compiled into monitor
@@ -396,8 +408,10 @@ mean nothing in a standard file. `ACC_VERIFIED` marks a class that passed pre-ve
 `ACC_OPTIMIZED` one whose instructions the optimizer has rewritten. Both are class-only. ART has no
 such class flags.
 
-**Note:** In versions `009` and `013` no flag above `0x4000` is defined by the format. The milestone
-runtimes name and accept `ACC_VERIFIED` and `ACC_OPTIMIZED` class flags.
+**Note:** In versions `007`, `009`, `012`, and `013` no flag above `0x4000` is defined by the
+format. The runtimes of versions `009`, `012`, and `013` name and accept the `ACC_VERIFIED` and
+`ACC_OPTIMIZED` class flags; the version `007` runtime names no bit above `0x4000` and its optimizer
+copies class flags unchanged.
 
 ### Modified UTF-8 encoding
 
@@ -701,7 +715,7 @@ last six `uint`s are compact-specific.
 | owned_data_begin                | uint                       | start of the range of the data section that this file owns, relative to the start of the data section. See "Compact file layout" under File layout. |
 | owned_data_end                  | uint                       | end of that range                                                                                                                                   |
 
-### legacy header_item (version 009)
+### legacy header_item (versions 007 and 009)
 
 #### Appears in the header section
 
@@ -709,28 +723,28 @@ last six `uint`s are compact-specific.
 
 #### Size: 0x5c (92) bytes
 
-| Name                | Format                        | Description                                                                                        |
-|---------------------|-------------------------------|----------------------------------------------------------------------------------------------------|
-| magic               | ubyte[8] = DEX_FILE_MAGIC_009 | magic value. See "`DEX_FILE_MAGIC`" above.                                                         |
-| checksum            | uint                          | adler32 checksum of everything from offset `12` to the end of the file                             |
-| signature           | ubyte[20]                     | SHA-1 signature of everything from offset `32` to the end of the file                              |
-| file_size           | uint                          | size of the entire file (including the header), in bytes                                           |
-| header_size         | uint                          | size of the header (this entire section), in bytes; must be 0x5c (92)                              |
-| link_size           | uint                          | size of the link section; `0`, because no link data exists in this version                         |
-| link_off            | uint                          | offset from the start of the file to the link section; `0`                                         |
-| string_ids_size     | uint                          | count of strings in the string identifiers list                                                    |
-| string_ids_off      | uint                          | offset from the start of the file to the string identifiers list, or `0` if `string_ids_size == 0` |
-| string_objects_size | uint                          | count of strings that code refers to as constant objects                                           |
-| class_ids_size      | uint                          | count of elements in the type identifiers list                                                     |
-| class_ids_off       | uint                          | offset from the start of the file to the type identifiers list, or `0` if `class_ids_size == 0`    |
-| field_ids_size      | uint                          | count of elements in the field identifiers list                                                    |
-| field_ids_off       | uint                          | offset from the start of the file to the field identifiers list, or `0` if `field_ids_size == 0`   |
-| method_ids_size     | uint                          | count of elements in the method identifiers list                                                   |
-| method_ids_off      | uint                          | offset from the start of the file to the method identifiers list, or `0` if `method_ids_size == 0` |
-| class_defs_size     | uint                          | count of elements in the class definitions list                                                    |
-| class_defs_off      | uint                          | offset from the start of the file to the class definitions list, or `0` if `class_defs_size == 0`  |
+| Name                | Format                    | Description                                                                                        |
+|---------------------|---------------------------|----------------------------------------------------------------------------------------------------|
+| magic               | ubyte[8] = DEX_FILE_MAGIC | magic value: DEX_FILE_MAGIC_007 or DEX_FILE_MAGIC_009. See "`DEX_FILE_MAGIC`" above.               |
+| checksum            | uint                      | adler32 checksum of everything from offset `12` to the end of the file                             |
+| signature           | ubyte[20]                 | SHA-1 signature of everything from offset `32` to the end of the file                              |
+| file_size           | uint                      | size of the entire file (including the header), in bytes                                           |
+| header_size         | uint                      | size of the header (this entire section), in bytes; must be 0x5c (92)                              |
+| link_size           | uint                      | size of the link section; `0`, because no link data exists in this version                         |
+| link_off            | uint                      | offset from the start of the file to the link section; `0`                                         |
+| string_ids_size     | uint                      | count of strings in the string identifiers list                                                    |
+| string_ids_off      | uint                      | offset from the start of the file to the string identifiers list, or `0` if `string_ids_size == 0` |
+| string_objects_size | uint                      | count of strings that code refers to as constant objects                                           |
+| class_ids_size      | uint                      | count of elements in the type identifiers list                                                     |
+| class_ids_off       | uint                      | offset from the start of the file to the type identifiers list, or `0` if `class_ids_size == 0`    |
+| field_ids_size      | uint                      | count of elements in the field identifiers list                                                    |
+| field_ids_off       | uint                      | offset from the start of the file to the field identifiers list, or `0` if `field_ids_size == 0`   |
+| method_ids_size     | uint                      | count of elements in the method identifiers list                                                   |
+| method_ids_off      | uint                      | offset from the start of the file to the method identifiers list, or `0` if `method_ids_size == 0` |
+| class_defs_size     | uint                      | count of elements in the class definitions list                                                    |
+| class_defs_off      | uint                      | offset from the start of the file to the class definitions list, or `0` if `class_defs_size == 0`  |
 
-### legacy header_item (version 013)
+### legacy header_item (versions 012 and 013)
 
 #### Appears in the header section
 
@@ -738,34 +752,34 @@ last six `uint`s are compact-specific.
 
 #### Size: 0x7c (124) bytes
 
-| Name                | Format                        | Description                                                                                        |
-|---------------------|-------------------------------|----------------------------------------------------------------------------------------------------|
-| magic               | ubyte[8] = DEX_FILE_MAGIC_013 | magic value. See "`DEX_FILE_MAGIC`" above.                                                         |
-| checksum            | uint                          | adler32 checksum of everything from offset `12` to the end of the file                             |
-| signature           | ubyte[20]                     | SHA-1 signature of everything from offset `32` to the end of the file                              |
-| file_size           | uint                          | size of the entire file (including the header), in bytes                                           |
-| header_size         | uint                          | size of the header (this entire section), in bytes; must be 0x7c (124)                             |
-| link_size           | uint                          | size of the link section; `0`, because no link data exists in this version                         |
-| link_off            | uint                          | offset from the start of the file to the link section; `0`                                         |
-| string_ids_size     | uint                          | count of strings in the string identifiers list                                                    |
-| string_ids_off      | uint                          | offset from the start of the file to the string identifiers list, or `0` if `string_ids_size == 0` |
-| string_objects_size | uint                          | count of strings that code refers to as constant objects                                           |
-| type_ids_size       | uint                          | count of elements in the type identifiers list                                                     |
-| type_ids_off        | uint                          | offset from the start of the file to the type identifiers list, or `0` if `type_ids_size == 0`     |
-| field_ids_size      | uint                          | count of elements in the field identifiers list                                                    |
-| field_ids_off       | uint                          | offset from the start of the file to the field identifiers list, or `0` if `field_ids_size == 0`   |
-| method_ids_size     | uint                          | count of elements in the method identifiers list                                                   |
-| method_ids_off      | uint                          | offset from the start of the file to the method identifiers list, or `0` if `method_ids_size == 0` |
-| class_defs_size     | uint                          | count of elements in the class definitions list                                                    |
-| class_defs_off      | uint                          | offset from the start of the file to the class definitions list, or `0` if `class_defs_size == 0`  |
-| word_data_size      | uint                          | size of the `word_data` area, in bytes, or `0` if the area is empty                                |
-| word_data_off       | uint                          | offset from the start of the file to the `word_data` area, or `0` if the area is empty             |
-| codes_size          | uint                          | size of the `codes` area, in bytes, or `0` if the area is empty                                    |
-| codes_off           | uint                          | offset from the start of the file to the `codes` area, or `0` if the area is empty                 |
-| string_data_size    | uint                          | size of the `string_data` area, in bytes, or `0` if the area is empty                              |
-| string_data_off     | uint                          | offset from the start of the file to the `string_data` area, or `0` if the area is empty           |
-| byte_data_size      | uint                          | size of the `byte_data` area, in bytes, or `0` if the area is empty                                |
-| byte_data_off       | uint                          | offset from the start of the file to the `byte_data` area, or `0` if the area is empty             |
+| Name                | Format                    | Description                                                                                        |
+|---------------------|---------------------------|----------------------------------------------------------------------------------------------------|
+| magic               | ubyte[8] = DEX_FILE_MAGIC | magic value: DEX_FILE_MAGIC_012 or DEX_FILE_MAGIC_013. See "`DEX_FILE_MAGIC`" above.               |
+| checksum            | uint                      | adler32 checksum of everything from offset `12` to the end of the file                             |
+| signature           | ubyte[20]                 | SHA-1 signature of everything from offset `32` to the end of the file                              |
+| file_size           | uint                      | size of the entire file (including the header), in bytes                                           |
+| header_size         | uint                      | size of the header (this entire section), in bytes; must be 0x7c (124)                             |
+| link_size           | uint                      | size of the link section; `0`, because no link data exists in this version                         |
+| link_off            | uint                      | offset from the start of the file to the link section; `0`                                         |
+| string_ids_size     | uint                      | count of strings in the string identifiers list                                                    |
+| string_ids_off      | uint                      | offset from the start of the file to the string identifiers list, or `0` if `string_ids_size == 0` |
+| string_objects_size | uint                      | count of strings that code refers to as constant objects                                           |
+| type_ids_size       | uint                      | count of elements in the type identifiers list                                                     |
+| type_ids_off        | uint                      | offset from the start of the file to the type identifiers list, or `0` if `type_ids_size == 0`     |
+| field_ids_size      | uint                      | count of elements in the field identifiers list                                                    |
+| field_ids_off       | uint                      | offset from the start of the file to the field identifiers list, or `0` if `field_ids_size == 0`   |
+| method_ids_size     | uint                      | count of elements in the method identifiers list                                                   |
+| method_ids_off      | uint                      | offset from the start of the file to the method identifiers list, or `0` if `method_ids_size == 0` |
+| class_defs_size     | uint                      | count of elements in the class definitions list                                                    |
+| class_defs_off      | uint                      | offset from the start of the file to the class definitions list, or `0` if `class_defs_size == 0`  |
+| word_data_size      | uint                      | size of the `word_data` area, in bytes, or `0` if the area is empty                                |
+| word_data_off       | uint                      | offset from the start of the file to the `word_data` area, or `0` if the area is empty             |
+| codes_size          | uint                      | size of the `codes` area, in bytes, or `0` if the area is empty                                    |
+| codes_off           | uint                      | offset from the start of the file to the `codes` area, or `0` if the area is empty                 |
+| string_data_size    | uint                      | size of the `string_data` area, in bytes, or `0` if the area is empty                              |
+| string_data_off     | uint                      | offset from the start of the file to the `string_data` area, or `0` if the area is empty           |
+| byte_data_size      | uint                      | size of the `byte_data` area, in bytes, or `0` if the area is empty                                |
+| byte_data_off       | uint                      | offset from the start of the file to the `byte_data` area, or `0` if the area is empty             |
 
 ### map_list
 
@@ -906,7 +920,7 @@ There is no length prefix: the decoded length is carried by the `utf16_size` fie
 |----------------|--------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
 | descriptor_idx | uint   | index into the `string_ids` list for the descriptor string of this type. The string must conform to the syntax for *TypeDescriptor*, defined above. |
 
-### legacy class_id_item (version 009)
+### legacy class_id_item (versions 007 and 009)
 
 #### Appears in the class_ids section
 
@@ -920,7 +934,7 @@ There is no length prefix: the decoded length is carried by the `utf16_size` fie
 
 The list carries no sorting requirement: the order of the entries is arbitrary.
 
-### legacy type_id_item (version 013)
+### legacy type_id_item (versions 012 and 013)
 
 #### Appears in the type_ids section
 
@@ -970,11 +984,11 @@ The list carries no sorting requirement: the order of the entries is arbitrary.
 
 #### Size: 12 bytes
 
-| Name           | Format | Description                                                                                                                 |
-|----------------|--------|-----------------------------------------------------------------------------------------------------------------------------|
-| class_idx      | uint   | index into the `type_ids` list (version `013`) or the `class_ids` list (version `009`) for the defining class of this field |
-| name_idx       | uint   | index into the `string_ids` list for the name of this field                                                                 |
-| descriptor_idx | uint   | index into the `string_ids` list for the type descriptor of this field                                                      |
+| Name           | Format | Description                                                                                                             |
+|----------------|--------|-------------------------------------------------------------------------------------------------------------------------|
+| class_idx      | uint   | index into the `type_ids` list (`012`/`013`) or the `class_ids` list (`007`/`009`) for the defining class of this field |
+| name_idx       | uint   | index into the `string_ids` list for the name of this field                                                             |
+| descriptor_idx | uint   | index into the `string_ids` list for the type descriptor of this field                                                  |
 
 The list is sorted by defining class, then name, then descriptor.
 
@@ -1000,11 +1014,11 @@ The list is sorted by defining class, then name, then descriptor.
 
 #### Size: 12 bytes
 
-| Name           | Format | Description                                                                                                                  |
-|----------------|--------|------------------------------------------------------------------------------------------------------------------------------|
-| class_idx      | uint   | index into the `type_ids` list (version `013`) or the `class_ids` list (version `009`) for the defining class of this method |
-| name_idx       | uint   | index into the `string_ids` list for the name of this method                                                                 |
-| descriptor_idx | uint   | index into the `string_ids` list for the prototype descriptor of this method                                                 |
+| Name           | Format | Description                                                                                                              |
+|----------------|--------|--------------------------------------------------------------------------------------------------------------------------|
+| class_idx      | uint   | index into the `type_ids` list (`012`/`013`) or the `class_ids` list (`007`/`009`) for the defining class of this method |
+| name_idx       | uint   | index into the `string_ids` list for the name of this method                                                             |
+| descriptor_idx | uint   | index into the `string_ids` list for the prototype descriptor of this method                                             |
 
 The list is sorted by defining class, then name, then descriptor. A method's prototype is its
 descriptor string; there is no `proto_ids` section.
@@ -1028,7 +1042,7 @@ descriptor string; there is no `proto_ids` section.
 | class_data_off    | uint   | offset to the associated class data for this item, or `0` if there is no class data for this class. (This may be the case, for example, if this class is a marker interface.) The offset, if non-zero, should point into the `data` section, and the data there should be in the format specified by "`class_data_item`" below, with all items referring to this class as the definer.                                                                                                                                                                                                                                                                                                                                                                                 |
 | static_values_off | uint   | offset to the list of initial values for `static` fields, or `0` if there are none (and all `static` fields are to be initialized with `0` or `null`). This offset should point into the `data` section, and the data there should be in the format specified by "`encoded_array_item`" below. The size of the array must be no larger than the number of `static` fields declared by this class, and the elements correspond to the `static` fields in the same order as declared in the corresponding `field_list`. The type of each array element must match the declared type of its corresponding field. If there are fewer elements in the array than there are `static` fields, then the leftover fields are initialized with a type-appropriate `0` or `null`. |
 
-### legacy class_def_item (version 009)
+### legacy class_def_item (versions 007 and 009)
 
 #### Appears in the class_defs section
 
@@ -1047,10 +1061,11 @@ descriptor string; there is no `proto_ids` section.
 | direct_methods_off  | uint   | offset to the uniform list of direct methods, which hold the methods that are `static`, `private`, or a constructor, or `0` if there are none. See "`legacy uniform list format`" and "`legacy method_list_item format`" below.          |
 | virtual_methods_off | uint   | offset to the uniform list of virtual methods, which hold the methods that are none of `static`, `private`, or a constructor, or `0` if there are none. See "`legacy uniform list format`" and "`legacy method_list_item format`" below. |
 
-The list is ordered so that a class's superclass and implemented interfaces appear earlier than the
-class itself, and the same class is not defined twice.
+No order of the list is required or checked; the writer chooses it. The era's files sort the table
+by the binary name of the class, define a class at most once, and may define the superclass and
+implemented interfaces of a class later than the class itself.
 
-### legacy class_def_item (version 013)
+### legacy class_def_item (versions 012 and 013)
 
 #### Appears in the class_defs section
 
@@ -1068,10 +1083,11 @@ class itself, and the same class is not defined twice.
 | instance_fields_off | uint   | offset to the uniform list of instance fields, or `0` if there are none. See "`legacy uniform list format`" and "`legacy instance_field_item format`" below.                                                                             |
 | direct_methods_off  | uint   | offset to the uniform list of direct methods, which hold the methods that are `static`, `private`, or a constructor, or `0` if there are none. See "`legacy uniform list format`" and "`legacy method_list_item format`" below.          |
 | virtual_methods_off | uint   | offset to the uniform list of virtual methods, which hold the methods that are none of `static`, `private`, or a constructor, or `0` if there are none. See "`legacy uniform list format`" and "`legacy method_list_item format`" below. |
-| annotations_off     | uint   | offset to the `legacy annotations_directory_item` for this class; `0` in every item                                                                                                                                                      |
+| annotations_off     | uint   | offset to the `legacy annotations_directory_item` for this class, or `0` if the class has no annotations                                                                                                                                 |
 
-The list is ordered so that a class's superclass and implemented interfaces appear earlier than the
-class itself, and the same class is not defined twice.
+No order of the list is required or checked; the writer chooses it. The era's files sort the table
+by the class descriptor, define a class at most once, and may define the superclass and implemented
+interfaces of a class later than the class itself.
 
 ### call_site_id_item
 
@@ -1199,9 +1215,10 @@ The parameter types of any additional arguments are determined from their consta
 | padding  | ubyte[4] *(optional)* = 0 | four zero bytes, present when the elements are 8-byte aligned, so that the header occupies 8 bytes |
 | elements | element[count]            | the elements, each of the same fixed size and alignment                                            |
 
-All per-class member lists and the version `013` annotation lists are uniform lists. A list of
-4-byte-aligned elements begins directly with the count; a list of static fields, whose elements are
-8-byte aligned, begins with the count followed by four zero bytes.
+All per-class member lists and the annotation lists of versions `012` and `013` are uniform lists. A
+list of 4-byte-aligned elements begins directly with the count; a list of static fields, whose
+elements are 8-byte aligned, begins with the count followed by four zero bytes. In version `007` a
+static field list is 4-byte aligned and begins its items right after the count.
 
 ### legacy instance_field_item format
 
@@ -1220,7 +1237,7 @@ All per-class member lists and the version `013` annotation lists are uniform li
 
 #### Appears in a uniform list referenced from `legacy class_def_item`
 
-#### Alignment: 8 bytes
+#### Alignment: 8 bytes (4 bytes in version `007`)
 
 #### Size: 16 bytes
 
@@ -1230,14 +1247,17 @@ All per-class member lists and the version `013` annotation lists are uniform li
 | access_flags   | uint   | access flags for the field (`public`, `final`, etc.). See "`access_flags` definitions" above. |
 | constant_value | ulong  | the initial value of the field, interpreted according to its declared type as follows         |
 
-| Declared type of the field                                     | Meaning of `constant_value`                                                                                   |
-|----------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|
-| primitive                                                      | the bits of the constant, interpreted according to the declared type; `0` if the field has no value           |
-| `String`                                                       | index into the `string_ids` list for the constant string                                                      |
-| `Class`                                                        | index into the `type_ids` list (version `013`) or the `class_ids` list (version `009`) for the constant class |
-| any other reference type, or a reference field without a value | `0xffffffffffffffff` (`null`)                                                                                 |
+| Declared type of the field                                     | Meaning of `constant_value`                                                                               |
+|----------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
+| primitive                                                      | the bits of the constant, interpreted according to the declared type; `0` if the field has no value       |
+| `String`                                                       | index into the `string_ids` list for the constant string                                                  |
+| `Class`                                                        | index into the `type_ids` list (`012`/`013`) or the `class_ids` list (`007`/`009`) for the constant class |
+| any other reference type, or a reference field without a value | `0xffffffffffffffff` (`null`)                                                                             |
 
-### legacy method_list_item format
+In version `007` the items are 4-byte aligned, so the 64-bit `constant_value` of an item lands at a
+4-aligned offset that need not be 8-aligned.
+
+### legacy method_list_item format (versions `009`, `012`, and `013`)
 
 #### Appears in a uniform list referenced from `legacy class_def_item`
 
@@ -1251,6 +1271,23 @@ All per-class member lists and the version `013` annotation lists are uniform li
 | access_flags    | uint   | access flags for the method (`public`, `final`, etc.). See "`access_flags` definitions" above.   |
 | throws_list_off | uint   | offset to a `legacy type_list` of the declared thrown classes, or `0` if there are none          |
 | code_off        | uint   | offset to the `legacy code_item` for this method, or `0` if the method is `abstract` or `native` |
+
+### legacy method_list_item format (version 007)
+
+#### Appears in a uniform list referenced from `legacy class_def_item`
+
+#### Alignment: 4 bytes
+
+#### Size: 12 bytes
+
+| Name         | Format | Description                                                                                      |
+|--------------|--------|--------------------------------------------------------------------------------------------------|
+| method_idx   | uint   | index into the `method_ids` list for the identity of this method                                 |
+| access_flags | uint   | access flags for the method (`public`, `final`, etc.). See "`access_flags` definitions" above.   |
+| code_off     | uint   | offset to the `legacy code_item` for this method, or `0` if the method is `abstract` or `native` |
+
+The item records no throws list: version `007` has no place for the declared thrown classes of a
+method.
 
 ### type_list
 
@@ -1285,12 +1322,13 @@ All per-class member lists and the version `013` annotation lists are uniform li
 
 #### Size: 4 + (size × 4) bytes
 
-| Name | Format     | Description                                                                                                |
-|------|------------|------------------------------------------------------------------------------------------------------------|
-| size | uint       | size of the list, in entries                                                                               |
-| list | uint[size] | one type index per entry, into the `type_ids` list (version `013`) or the `class_ids` list (version `009`) |
+| Name | Format     | Description                                                                                            |
+|------|------------|--------------------------------------------------------------------------------------------------------|
+| size | uint       | size of the list, in entries                                                                           |
+| list | uint[size] | one type index per entry, into the `type_ids` list (`012`/`013`) or the `class_ids` list (`007`/`009`) |
 
-The item carries the interface lists of class definitions and the throws lists of methods.
+The item carries the interface lists of class definitions and the throws lists of method items;
+version `007` has no throws lists.
 
 ### code_item
 
@@ -1392,7 +1430,7 @@ offset, so when a method references a payload, two bytes of padding precede the 
 when that makes `fields_`, and with it `insns`, four-byte aligned. The try table is four-byte
 aligned absolutely, and its padding depends on the parity of the `insns` offset.
 
-### legacy code_item (version 009)
+### legacy code_item (versions 007 and 009)
 
 #### Referenced from `legacy method_list_item`
 
@@ -1417,7 +1455,7 @@ aligned absolutely, and its padding depends on the parity of the `insns` offset.
 The instruction array, the exception handler list, the position list, and the local variable list
 are separate items.
 
-### legacy code_item (version 013)
+### legacy code_item (versions 012 and 013)
 
 #### Referenced from `legacy method_list_item`
 
@@ -1477,14 +1515,14 @@ produces several entries.
 
 #### Size: 16 bytes
 
-| Name         | Format | Description                                                                                                                                                   |
-|--------------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| start_addr   | uint   | address of the first covered code unit, in 16-bit code units                                                                                                  |
-| end_addr     | uint   | address one past the last covered code unit, in 16-bit code units                                                                                             |
-| handler_addr | uint   | address of the first instruction of the exception handler, in 16-bit code units                                                                               |
-| type_idx     | int    | index into the `type_ids` list (version `013`) or the `class_ids` list (version `009`) for the exception type to catch, or `NO_INDEX` for a catch-all handler |
+| Name         | Format | Description                                                                                                                                               |
+|--------------|--------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| start_addr   | uint   | address of the first covered code unit, in 16-bit code units                                                                                              |
+| end_addr     | uint   | address one past the last covered code unit, in 16-bit code units                                                                                         |
+| handler_addr | uint   | address of the first instruction of the exception handler, in 16-bit code units                                                                           |
+| type_idx     | int    | index into the `type_ids` list (`012`/`013`) or the `class_ids` list (`007`/`009`) for the exception type to catch, or `NO_INDEX` for a catch-all handler |
 
-### legacy positions_list (version 009)
+### legacy positions_list (versions 007 and 009)
 
 #### Referenced from `legacy code_item`
 
@@ -1508,7 +1546,7 @@ produces several entries.
 | address | uint   | instruction address, in 16-bit code units |
 | line    | ushort | source line number                        |
 
-### legacy locals_list (version 009)
+### legacy locals_list (versions 007 and 009)
 
 #### Referenced from `legacy code_item`
 
@@ -1545,6 +1583,9 @@ produces several entries.
 | insn_count  | ushort | number of 16-bit code units covered by this entry. The last code unit covered (inclusive) is `start_addr + insn_count - 1`.                                                                     |
 | handler_off | ushort | offset in bytes from the start of the associated `encoded_catch_handler_list` to the `encoded_catch_handler` for this entry. This must be an offset to the start of an `encoded_catch_handler`. |
 
+`start_addr`, `start_addr + insn_count` and every handler address must be instruction boundaries,
+except that `start_addr + insn_count` may also be the end of the `insns` array.
+
 ### encoded_catch_handler_list format
 
 #### Size: variable
@@ -1563,6 +1604,8 @@ produces several entries.
 | size           | sleb128                           | number of catch types in this list. If non-positive, then this is the negative of the number of catch types, and the catches are followed by a catch-all handler. For example: A `size` of `0` means that there is a catch-all but no explicitly typed catches. A `size` of `2` means that there are two explicitly typed catches and no catch-all. And a `size` of `-1` means that there is one typed catch along with a catch-all. |
 | handlers       | encoded_type_addr_pair[abs(size)] | stream of `abs(size)` encoded items, one for each caught type, in the order that the types should be tested.                                                                                                                                                                                                                                                                                                                         |
 | catch_all_addr | uleb128 *(optional)*              | bytecode address of the catch-all handler. This element is only present if `size` is non-positive.                                                                                                                                                                                                                                                                                                                                   |
+
+The catch types are tested in list order, and the first type that matches the exception is used.
 
 ### encoded_type_addr_pair format
 
@@ -1621,8 +1664,15 @@ The byte code values are as follows:
 | DBG_RESTART_LOCAL        | 0x06        | uleb128 register_num                                                         | `register_num`: register to restart                                                                                                                                    | re-introduces a local variable at the current address. The name and type are the same as the last local that was live in the specified register.                                                                                                                                                                                                                                                               |
 | DBG_SET_PROLOGUE_END     | 0x07        |                                                                              | *(none)*                                                                                                                                                               | sets the `prologue_end` state machine register, indicating that the next position entry that is added should be considered the end of a method prologue (an appropriate place for a method breakpoint). The `prologue_end` register is cleared by any special (`>= 0x0a`) opcode.                                                                                                                              |
 | DBG_SET_EPILOGUE_BEGIN   | 0x08        |                                                                              | *(none)*                                                                                                                                                               | sets the `epilogue_begin` state machine register, indicating that the next position entry that is added should be considered the beginning of a method epilogue (an appropriate place to suspend execution before method exit). The `epilogue_begin` register is cleared by any special (`>= 0x0a`) opcode.                                                                                                    |
-| DBG_SET_FILE             | 0x09        | uleb128p1 name_idx                                                           | `name_idx`: string index of source file name; `NO_INDEX` if unknown                                                                                                    | indicates that all subsequent line number entries make reference to this source file name, instead of the default name specified in `code_item`                                                                                                                                                                                                                                                                |
+| DBG_SET_FILE             | 0x09        | uleb128p1 name_idx                                                           | `name_idx`: string index of source file name; `NO_INDEX` if unknown                                                                                                    | indicates that all subsequent line number entries make reference to this source file name, instead of the default name specified in `class_def_item.source_file_idx`                                                                                                                                                                                                                                           |
 | *Special Opcodes*        | 0x0a...0xff |                                                                              | *(none)*                                                                                                                                                               | advances the `line` and `address` registers, emits a position entry, and clears `prologue_end` and `epilogue_begin`. See below for description.                                                                                                                                                                                                                                                                |
+
+Several position entries may name the same address: a special opcode may advance the address by
+`0`, so two line number entries can differ only in their line. Entries keep the order of the stream,
+and nothing sorts or merges them. A pc equal to such an address takes its line from the first entry
+at that address, while a pc without an entry of its own takes the line from the last entry before
+it. Enumerating the positions table yields every entry in stream order, so a duplicate address
+appears once per entry.
 
 In a compact file there is no per-code-item `debug_info_off`; the offset of a method's sequence
 comes from the "`debug_info_offsets_table`".
@@ -1699,28 +1749,33 @@ and `epilogue_begin` registers and the last local name and type of each register
 `source_file` register starts at the value of `source_file_idx` of the owning `legacy code_item`.
 The sequence begins with the header below and ends with a `DBG_END_SEQUENCE` byte.
 
-| Name            | Format      | Description                                                                                                                                                                                     |
-|-----------------|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| line_start      | uleb128     | the initial value for the state machine's `line` register. Does not represent an actual positions entry.                                                                                        |
-| parameter_names | uleb128p1[] | one string index per method parameter, in order; an encoded `NO_INDEX` means that the parameter has no name. The count is not stored: it is the parameter count of the method's own descriptor. |
+| Name            | Format      | Description                                                                                                                                                                                                                                                                       |
+|-----------------|-------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| line_start      | sleb128     | the initial value for the state machine's `line` register. Does not represent an actual positions entry. The runtime reads it sign-extended and never clamps the line register; files of the era carry non-negative values, for which the signed and unsigned encodings coincide. |
+| parameter_names | uleb128p1[] | one string index per method parameter, in order; an encoded `NO_INDEX` means that the parameter has no name. The count is not stored: it is the parameter count of the method's own descriptor.                                                                                   |
 
 The constant opcodes are:
 
-| Name                     | Value       | Format                                                                       | Arguments                                                                                                                                                                               | Description                                                                                                                                                                    |
-|--------------------------|-------------|------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| DBG_END_SEQUENCE         | 0x00        |                                                                              | *(none)*                                                                                                                                                                                | terminates the debug info sequence                                                                                                                                             |
-| DBG_ADVANCE_PC           | 0x01        | uleb128 addr_diff                                                            | `addr_diff`: amount to add to the address register                                                                                                                                      | advances the address register without emitting a positions entry                                                                                                               |
-| DBG_ADVANCE_LINE         | 0x02        | sleb128 line_diff                                                            | `line_diff`: amount to change the line register by                                                                                                                                      | advances the line register without emitting a positions entry                                                                                                                  |
-| DBG_START_LOCAL          | 0x03        | uleb128 register_num uleb128p1 name_idx uleb128p1 type_idx                   | `register_num`: register that will contain the local `name_idx`: string index of the name `type_idx`: string index of the type descriptor                                               | introduces a local variable at the current address. Either `name_idx` or `type_idx` may be `NO_INDEX` to indicate that the value is unknown.                                   |
-| DBG_END_LOCAL            | 0x04        | uleb128 register_num                                                         | `register_num`: register that contained the local                                                                                                                                       | marks a live local variable as out of scope at the current address                                                                                                             |
-| DBG_RESTART_LOCAL        | 0x05        | uleb128 register_num                                                         | `register_num`: register to restart                                                                                                                                                     | re-introduces a local variable at the current address, with the name and type of the last local that was live in the register                                                  |
-| DBG_SET_PROLOGUE_END     | 0x06        |                                                                              | *(none)*                                                                                                                                                                                | sets the `prologue_end` register, indicating that the next position entry marks the end of a method prologue                                                                   |
-| DBG_SET_EPILOGUE_BEGIN   | 0x07        |                                                                              | *(none)*                                                                                                                                                                                | sets the `epilogue_begin` register, indicating that the next position entry marks the beginning of a method epilogue                                                           |
-| DBG_START_LOCAL_EXTENDED | 0x08        | uleb128 register_num uleb128p1 name_idx uleb128p1 type_idx uleb128p1 sig_idx | `register_num`: register that will contain the local `name_idx`: string index of the name `type_idx`: string index of the type descriptor `sig_idx`: string index of the type signature | introduces a local variable with a type signature at the current address. Any of `name_idx`, `type_idx`, or `sig_idx` may be `NO_INDEX` to indicate that the value is unknown. |
-| DBG_SET_FILE             | 0x09        | uleb128p1 name_idx                                                           | `name_idx`: string index of the source file name; `NO_INDEX` if unknown                                                                                                                 | makes all subsequent line number entries refer to this source file name                                                                                                        |
-| *Special opcodes*        | 0x0a...0xff |                                                                              | *(none)*                                                                                                                                                                                | advances the `line` and `address` registers, emits a position entry, and clears `prologue_end` and `epilogue_begin`. See "Special opcodes" above.                              |
+| Name                     | Value       | Format                                                     | Arguments                                                                                                                                 | Description                                                                                                                                                                                 |
+|--------------------------|-------------|------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| DBG_END_SEQUENCE         | 0x00        |                                                            | *(none)*                                                                                                                                  | terminates the debug info sequence                                                                                                                                                          |
+| DBG_ADVANCE_PC           | 0x01        | uleb128 addr_diff                                          | `addr_diff`: amount to add to the address register                                                                                        | advances the address register without emitting a positions entry                                                                                                                            |
+| DBG_ADVANCE_LINE         | 0x02        | sleb128 line_diff                                          | `line_diff`: amount to change the line register by                                                                                        | advances the line register without emitting a positions entry                                                                                                                               |
+| DBG_START_LOCAL          | 0x03        | uleb128 register_num uleb128p1 name_idx uleb128p1 type_idx | `register_num`: register that will contain the local `name_idx`: string index of the name `type_idx`: string index of the type descriptor | introduces a local variable at the current address. Either `name_idx` or `type_idx` may be `NO_INDEX` to indicate that the value is unknown.                                                |
+| DBG_END_LOCAL            | 0x04        | uleb128 register_num                                       | `register_num`: register that contained the local                                                                                         | marks a live local variable as out of scope at the current address                                                                                                                          |
+| DBG_RESTART_LOCAL        | 0x05        | uleb128 register_num                                       | `register_num`: register to restart                                                                                                       | re-introduces a local variable at the current address, with the name and type of the last local that was live in the register                                                               |
+| DBG_SET_PROLOGUE_END     | 0x06        |                                                            | *(none)*                                                                                                                                  | sets the `prologue_end` register, indicating that the next position entry marks the end of a method prologue. The writer emits this opcode once per method, right after the parameter names |
+| DBG_SET_EPILOGUE_BEGIN   | 0x07        |                                                            | *(none)*                                                                                                                                  | sets the `epilogue_begin` register, indicating that the next position entry marks the beginning of a method epilogue                                                                        |
+| DBG_START_LOCAL_EXTENDED | 0x08        |                                                            | *(none)*                                                                                                                                  | reserved and named, but never implemented: the runtime reads it as an operand-free no-op, and no file of the era carries it                                                                 |
+| DBG_SET_FILE             | 0x09        |                                                            | *(none)*                                                                                                                                  | reserved and named, but never implemented: the runtime reads it as an operand-free no-op, and no file of the era carries it                                                                 |
+| *Special opcodes*        | 0x0a...0xff |                                                            | *(none)*                                                                                                                                  | advances the `line` and `address` registers, emits a position entry, and clears `prologue_end` and `epilogue_begin`. See "Special opcodes" above.                                           |
 
 A local of the null type carries the descriptor string `<null>`.
+
+Version `012` runs the same machine with the special opcodes starting at `0x08` rather than `0x0a`:
+it defines no `0x08` or `0x09` opcode, and the same opcode byte advances the address and line
+registers by different amounts, so a `012` stream decoded as `013` desynchronizes and reads wrong
+line numbers.
 
 ### annotations_directory_item
 
@@ -1759,8 +1814,11 @@ A local of the null type carries the descriptor string `<null>`.
 | annotated_methods_off    | uint   | offset to the uniform list of `legacy method_annotations_item`, or `0` if there are none                     |
 | annotated_parameters_off | uint   | offset to the uniform list of `legacy parameter_annotations_item`, or `0` if there are none                  |
 
-No offset in the file points to this item: `annotations_off` of every `legacy class_def_item` is
-`0`, so annotation data is reachable only by walking the `word_data` and `byte_data` areas.
+The item is reached through `annotations_off` of the `legacy class_def_item` of the class it
+describes. The annotated-member lists are ordered as the members are declared and are not sorted by
+index. The era's dx leaves every `annotations_off` at `0`: the version `013` files it wrote carry
+the annotation data in their `word_data` and `byte_data` areas, reachable only by walking them,
+while the version `012` files carry none at all.
 
 ### field_annotation format
 
@@ -1981,6 +2039,11 @@ Each value starts with a tag byte:
 There are no tags for method references, `null`, or booleans; a boolean is encoded as an integer
 literal.
 
+A literal carries no type: its bytes are the raw bits of the value, and the declared type of the
+annotation element decides how to read them. A `float` element stores four bytes of IEEE 754 bits, a
+`double` element eight, and a `long` its 64-bit two's-complement value. A value whose bits fit the
+7-bit form therefore uses the same single byte whatever its declared type.
+
 ### encoded_array_item
 
 #### Referenced from class_def_item
@@ -2087,8 +2150,8 @@ Annotation lookup reads `VISIBILITY_RUNTIME`, so no system annotation appears in
 `getAnnotations()` or `getDeclaredAnnotations()`. The runtime consumes these items to reconstruct
 the class-file model of the class, field, or method.
 
-The set spans API 1 through API 37 and every format version from `035` on: version `009` has no
-annotation structures, and version `013` records runtime visibility only.
+The set spans API 1 through API 37 and every format version from `035` on: versions `007` and `009`
+have no annotation structures, and versions `012` and `013` record runtime visibility only.
 
 The `dalvik.annotation` package also holds members that no runtime reads as system annotations, such
 as test markers and compiler directives; those carry build or runtime visibility, and they are

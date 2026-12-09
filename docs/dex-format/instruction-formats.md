@@ -118,7 +118,7 @@ correspondence.
 | AA\|*op*                                               | 11x  | *`op`* vAA                                                                                                                                                                                                                                                                                                                                                             |                                                                                                 |
 |                                                        | 10t  | *`op`* +AA                                                                                                                                                                                                                                                                                                                                                             | `goto`                                                                                          |
 | ØØ\|*op* AAAA                                          | 20t  | *`op`* +AAAA                                                                                                                                                                                                                                                                                                                                                           | `goto/16`                                                                                       |
-| AA<sub>hi</sub>\|*op* AAAA<sub>lo</sub>                | 20t  | *`op`* +AAAAAA                                                                                                                                                                                                                                                                                                                                                         | `goto/24` (dex `009` / `013`)                                                                   |
+| AA<sub>hi</sub>\|*op* AAAA<sub>lo</sub>                | 20t  | *`op`* +AAAAAA                                                                                                                                                                                                                                                                                                                                                         | `goto/24` (dex `007` / `009` / `012` / `013`)                                                   |
 | AA\|*op* BBBB                                          | 20bc | *`op`* AA, kind@BBBB                                                                                                                                                                                                                                                                                                                                                   | `throw-verification-error`                                                                      |
 | AA\|*op* BBBB                                          | 22x  | *`op`* vAA, vBBBB                                                                                                                                                                                                                                                                                                                                                      |                                                                                                 |
 |                                                        | 21t  | *`op`* vAA, +BBBB                                                                                                                                                                                                                                                                                                                                                      |                                                                                                 |
@@ -172,7 +172,7 @@ correspondence.
 `B|A|op` – one code unit: a 4-bit register field `A` (`v0`–`v15`) and a 4-bit signed literal `B`,
 sign-extended to 32 bits.
 
-## Format 11p (API m3, m5)
+## Format 11p (API m1, m2, m3, m4, m5)
 
 `B|A|op` – one code unit: a 4-bit register field `A` (`v0`–`v15`) and a 4-bit index `B` into a fixed
 table of sixteen predefined constants. The table holds each value in 32-bit (IEEE 754 single)
@@ -211,14 +211,14 @@ the address of the instruction. The offset must not be `0`.
 `ØØ|op` `AAAA` – two code units: the opcode and a 16-bit signed branch offset in code units,
 relative to the address of the instruction. The offset must not be `0`.
 
-## Format 20t (API m3, m5)
+## Format 20t (API m1, m2, m3, m4, m5)
 
 `AA`<sub>hi</sub>`|op` `AAAA`<sub>lo</sub> – two code units: the high eight bits of a 24-bit signed
 branch offset in the high byte of the first unit alongside the opcode, and the offset's low 16 bits
 in the second unit. The offset is in code units, relative to the address of the instruction, and
 must fit in 24 signed bits.
 
-Dex `009` / `013` only form of 20t.
+Dex `007` / `009` / `012` / `013` only form of 20t.
 
 ## Format 20bc (Dalvik-only, API 5–20)
 
@@ -273,16 +273,17 @@ offset. The offset must not be `0`.
 
 `B|A|op` `CCCC` – two code units: two 4-bit register fields and a 16-bit constant pool index `C`.
 
-## Format 22cs (API m3, m5, 1–30)
+## Format 22cs (API m1, m2, m3, m4, m5, 1–30)
 
 `B|A|op` `CCCC` – the `22c` layout with `CCCC` holding the byte offset of an instance field from the
 start of the object instead of a field index. The offset must fit 16 bits.
 
 ## Format 25x (API 24–25)
 
-`G|B|op` `F|E|D|C` – two code units: a 4-bit argument-word count `B` (`0`–`4`), the closure register
-`C` and up to four argument registers `D` .. `G`, all in `v0`–`v15`. The closure occupies a register
-pair and is not counted by `B`.
+`G|B|op` `F|E|D|C` – two code units: a 4-bit count `B` (`0`–`4`), the closure register `C` and up to
+four listed argument registers `D`..`G`, all in `v0`–`v15`; `B` counts only the listed registers.
+The closure pair `vC`, `vC+1` is implicit and adds two argument words that `B` does not count, so
+the target receives `B + 2` words.
 
 ## Format 30t (API 1+)
 
@@ -323,19 +324,19 @@ unit (`A` in its low byte, `B` in its high byte, both `v0`–`v255`) and a 16-bi
 
 No instruction uses this format.
 
-## Format 34c (API m3, m5)
+## Format 34c (API m1, m2, m3, m4, m5)
 
 `AA|op` `BBBB` `F|E|D|C` – three code units: an 8-bit argument-word count `A` (`0`–`4`), 16-bit
 constant pool index `B`, and four 4-bit argument registers `C` .. `F` (`v0`–`v15`, `C` in the lowest
 nibble). A wide argument takes two consecutive registers, so the count is the number of argument
 words; no more than four argument words fit.
 
-## Format 34mi (API m3, m5)
+## Format 34mi (API m2, m3, m4, m5)
 
 The `34c` layout with `BBBB` indexing the inline-method table; `A` counts at most four argument
 words.
 
-## Format 34ms (API m3, m5)
+## Format 34ms (API m1, m2, m3, m4, m5)
 
 The `34c` layout with `BBBB` holding a vtable index.
 
@@ -367,7 +368,7 @@ No instruction uses this format.
 constant pool index `B` and the 16-bit first argument register `C` (`v0`–`v65535`); the arguments
 occupy the consecutive registers `C` .. `C+A-1`.
 
-## Format 3rms (API m3, m5, 1–30)
+## Format 3rms (API m1, m2, m3, m4, m5, 1–30)
 
 The `3rc` layout with `BBBB` holding a vtable index.
 

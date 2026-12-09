@@ -155,6 +155,34 @@ odex, quickened, expanded and lambda instructions occupy that space and follow i
 | fe 21c      | const-method-handle vAA, method_handle@BBBB                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `A:` destination register (8 bits)<br>`B:` method handle index (16 bits)                                                                                                                     | Move a reference to the method handle specified by the given index into the specified register.<br><br>Present in Dex files from version `039` onwards.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ff 21c      | const-method-type vAA, proto@BBBB                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `A:` destination register (8 bits)<br>`B:` method prototype reference (16 bits)                                                                                                              | Move a reference to the method prototype specified by the given index into the specified register.<br><br>Present in Dex files from version `039` onwards.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
+### Monitor instructions details
+
+Both instructions take an object reference; a `null` value throws `NullPointerException`. Entering a
+monitor the calling thread already owns raises its depth, and the monitor is released only when the
+depth returns to zero. `monitor-exit` by a thread that does not own the monitor throws
+`IllegalMonitorStateException`.
+
+| It is incorrect to have code that                                                                                               | Consequence                                                                                  |
+|---------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| passes a register that does not hold a reference as the operand                                                                 | the code is rejected when it is loaded                                                       |
+| throws inside a try region while a monitor is held, without a catch-all handler or one for `java.lang.Throwable` in that region | the code is rejected when it is loaded                                                       |
+| exits a monitor that the register does not hold                                                                                 | the code loads and runs; the mismatch surfaces at run time as `IllegalMonitorStateException` |
+| returns while a monitor is held                                                                                                 | the code loads and runs; the mismatch surfaces at run time as `IllegalMonitorStateException` |
+
+A `null` operand and a reference to an object under construction are references: neither is rejected
+when the code is loaded, and the former fails only when executed. A `monitor-enter` that acquires
+the first monitor of a method is exempt from the second rule, because its exception is raised before
+the monitor is acquired.
+
+An exception raised by `monitor-exit` is attributed to the exit itself, not to the instruction that
+follows: a handler of the try region that contains the exit catches it, including when the exit is
+the last instruction of that region. The handler runs with the monitors still held and can release
+them, which is the cleanup catch-all pattern of the note above.
+
+This behavior is characteristic of ART and differs from the behavior of the Dalvik virtual machine,
+where the `monitor-exit` opcode actually advances the PC to the next instruction before throwing an
+exception (as described in the opcode table above).
+
 ## packed-switch-payload format
 
 | Name      | Format          | Description                                                                                                              |
@@ -316,42 +344,141 @@ version `035` and the versions from `037` on do not define them. The odex subset
 ### Lambda instructions
 
 A closure is a target method together with the captured variables packed alongside it. These six
-opcodes are the experimental lambda set; they are defined by ART API 24–25 only. The slot `f4` was
+opcodes are the experimental lambda set; they are defined for API 24–25 only. The slot `f4` was
 reserved for `invoke-lambda/range`, which was never implemented.
 
-| Op & Format | Mnemonic / Syntax                   | Arguments                                                                                                     | Description                                                                                             | APIs  |
-|-------------|-------------------------------------|---------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|-------|
-| f3 25x      | invoke-lambda vC, {vD, vE, vF, vG}  | `B:` argument word count (4 bits)<br>`C:` closure register pair<br>`D..G:` argument registers (4 bits each)   | Invoke the lambda closure in `vC` with the given arguments.                                             | 24–25 |
-| f5 21c      | capture-variable vA, name@BBBB      | `A:` captured-variable register (8 bits)<br>`B:` string index (16 bits)                                       | Record the variable in `vA` into the closure being built, under the name given by the string reference. | 24–25 |
-| f6 21c      | create-lambda vA, meth@BBBB         | `A:` destination closure register pair (8 bits)<br>`B:` method index (16 bits)                                | Create a lambda closure for the indicated method, packing the previously captured variables into it.    | 24–25 |
-| f7 22c      | liberate-variable vA, vB, name@CCCC | `A:` destination register (4 bits)<br>`B:` closure register pair (4 bits)<br>`C:` string index (16 bits)      | Read the named captured variable back out of the closure in `vB` into `vA`.                             | 24–25 |
-| f8 22x      | box-lambda vAA, vBBBB               | `A:` destination register (8 bits)<br>`B:` closure register pair (16 bits)                                    | Convert the closure in `vBBBB` into a boxed object stored in `vAA`.                                     | 24–25 |
-| f9 22c      | unbox-lambda vA, vB, type@CCCC      | `A:` destination closure register pair (4 bits)<br>`B:` object register (4 bits)<br>`C:` type index (16 bits) | Convert the boxed object in `vB`, checked against the given type, back into a closure stored in `vA`.   | 24–25 |
+| Op & Format | Mnemonic / Syntax                     | Arguments                                                                                                                                   | Description                                                                                                                                                                   | APIs  |
+|-------------|---------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------|
+| f3 25x      | invoke-lambda vC, {vD, vE, vF, vG}    | `B:` number of listed argument registers (4 bits)<br>`C:` closure register pair (4 bits)<br>`D..G:` listed argument registers (4 bits each) | Invoke the static target of the closure in `vC`, `vC+1`, with the closure pair as the implicit first 64-bit argument.                                                         | 24–25 |
+| f5 21c      | capture-variable vA, string@BBBB      | `A:` source register or pair (8 bits)<br>`B:` string index of the type descriptor (16 bits)                                                 | Append the value in `vA` to the closure under construction in this frame; the string is its field type descriptor, which gives the type and the width.                        | 24–25 |
+| f6 21c      | create-lambda vA, meth@BBBB           | `A:` destination closure register pair (8 bits)<br>`B:` static method index (16 bits)                                                       | Create a closure for the referenced method from the variables captured so far in this frame, writing `vA` and `vA+1`.                                                         | 24–25 |
+| f7 22c      | liberate-variable vA, vB, string@CCCC | `A:` destination register or pair (4 bits)<br>`B:` closure register pair (4 bits)<br>`C:` string index of the type descriptor (16 bits)     | Copy the next captured variable of the frame invocation from the closure in `vB` into `vA`; the string gives its type.                                                        | 24–25 |
+| f8 22x      | box-lambda vAA, vBBBB                 | `A:` destination register (8 bits)<br>`B:` closure register pair (16 bits)                                                                  | Box the closure in `vBBBB` into an object stored in `vAA`; boxing the same closure again returns the same object.                                                             | 24–25 |
+| f9 22c      | unbox-lambda vA, vB, type@CCCC        | `A:` destination closure register pair (4 bits)<br>`B:` boxed object register (4 bits)<br>`C:` reserved type index (16 bits)                | Unbox the object in `vB` back into a closure in `vA`, `vA+1`; a null object raises `NullPointerException`, an object that is not a boxed closure raises `ClassCastException`. | 24–25 |
 
 ### Lambda instructions details
 
-**The closure model.** A closure is a target method together with the captured variables packed
-alongside it. `capture-variable` records a named local into the closure under construction,
-`create-lambda` materializes a closure for the referenced method, `invoke-lambda` invokes the
-closure's target with the given arguments, `liberate-variable` reads a named captured variable back
-out, and `box-lambda` / `unbox-lambda` convert between a closure and a boxed object.
+**The closure model.** A closure is a target method together with the variables captured alongside
+it, held as a raw 64-bit address in a register pair. `capture-variable` appends a value to the
+closure under construction in the current frame, `create-lambda` materializes a closure for the
+referenced static method, `invoke-lambda` invokes the closure's target,
+`liberate-variable` copies a captured variable back out, and `box-lambda` / `unbox-lambda`
+convert between a closure and a boxed object.
 
-**Availability.** The six opcodes are the experimental lambda set of ART API 24–25; the slot `f4`
-was reserved for `invoke-lambda/range`, which was never implemented. The values are unused from API
-26\.
+**`invoke-lambda` (`f3`, 25x).** `vC` is the closure pair `vC`, `vC+1`. `B` counts the listed
+argument registers in `vD`–`vG` (`0`–`4`), one 32-bit word each; the closure pair is implicit and
+adds two argument words, so the target receives `B + 2` words. The target method is always static
+and receives the closure as its first 64-bit argument, then the listed registers in order.
 
-## dex `009` / `013` bytecode set
+**`capture-variable` (`f5`, 21c).** `vA` is the source register of the value, a pair for a wide
+type. `vB` is a string index holding the field type descriptor of the value. Each executed capture
+appends to a per-frame closure builder in execution order.
 
-The dex versions `009` and `013` define 223 instructions and the two switch payload tables, plus the
-install-time odex forms in `ee`, `f0` and `f2`–`fb`. Op values are hexadecimal. Where the two
-versions differ, the `013` value follows the `009` value after a slash in the `Op & Format` column;
-the `013` numbering leaves `2d` and `73` unused, advancing `cmpl-float` through
-`invoke-interface` by one and the `invoke-*` `/range` variants by two. Values at or below `2c` and
-from `7b` on carry one value in both versions. The values `77`–`7a` carry no instruction in
-`009`; `013` assigns `77` and `78` to `invoke-static/range` and `invoke-interface/range` and leaves
-`79`–`7a` unused.
+**`create-lambda` (`f6`, 21c).** `vA` is the destination pair: both `vA` and `vA+1` are written. The
+instruction materializes a closure from the variables captured so far in the current frame. The
+target must be a static method with a code item.
 
-### Summary of the dex `009` / `013` set
+**`liberate-variable` (`f7`, 22c).** `vA` is the destination, a pair for `J`, `D` and `\`.
+`vB` is the closure pair and the string is the field type descriptor of the value. The variable is
+selected positionally: each executed `liberate-variable` takes the next captured variable of the
+frame invocation from a per-frame counter, so the Nth `liberate-variable`
+reads the Nth captured variable. The string names the expected type, and the runtime compares the
+captured variable's actual type against it.
+
+**`box-lambda` (`f8`, 22x).** `vAA` receives the boxed object of the closure in the pair
+`vBBBB`. Boxing the same closure again returns the same object.
+
+**`unbox-lambda` (`f9`, 22c).** `vA` is the destination pair: both `vA` and `vA+1` are written. `vB`
+is the boxed object; a null object raises `NullPointerException`, and an object that is not a boxed
+closure raises `ClassCastException`. The `type@CCCC` operand is reserved.
+
+**Type strings.** The string operand of `capture-variable` and `liberate-variable` is a field type
+descriptor. Primitives are one character: `Z`, `B`, `C`, `S`, `I` and `F` (boolean, byte, char,
+short, int, float) occupy one register and `J`, `D` (long, double) two. An object or an array uses
+the ordinary `L`*name*`;` / `[`*element* form and occupies one register; an array is an object
+reference whatever its element type, so an array of closures is written with the same `[`… form and
+occupies one register. A closure is written `\`*name*`;` and occupies two registers.
+
+**Availability and history.** The opcodes were added during the Android 7.0 development as
+experimental lambda support; on Android 7.0–7.1.1 they were reachable only through the runtime
+option that enables experimental features and were never enabled by default. From API 26 the values
+are unused. The design was never finalized; the intended model is the subject of the next section.
+Captures are limited to the primitive types: capturing an object reference or a closure aborts the
+runtime. The platform verifier skips these opcodes.
+
+### Planned lambda instructions
+
+The design was never completed; this section describes the intended final model, which the
+implemented set never reached. The compiler implementation that existed was a mix of this model and
+the implemented forms; the implemented forms it kept are noted below only where they leave an opcode
+format open.
+
+In the final model a closure is a value of its own type, named after the functional interface the
+lambda implements: `\` + the interface name + `;`, so a lambda implementing
+`Ljava/lang/Runnable;` has the closure type `\java/lang/Runnable;`. The object form of a closure is
+typed as the functional interface itself. There are two closure forms. An **innate** closure is the
+one `create-lambda` builds, with the captured variables packed inside the closure value. A
+**learned** closure is an ordinary instance of a class implementing the functional interface, turned
+into a closure by `unbox-lambda`; `box-lambda` on a learned closure returns that same object.
+
+The boxed form of an innate closure is an instance of a generated proxy class that implements
+exactly one functional interface and dispatches its single abstract method into the closure, so a
+boxed lambda answers `invoke-interface`. `box-lambda` and `unbox-lambda` are the conversion between
+the object form and the closure form, and the type operand of either conversion names the functional
+interface. `invoke-lambda` is the call of the single abstract method with the closure as the
+receiver. The verifier was to type the closure registers and check the operands of the whole family.
+
+| Op & Format | Mnemonic / Syntax                   | Arguments                                                                                                                                   | Description                                                                                                                 | APIs |
+|-------------|-------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|------|
+| f3 25x      | invoke-lambda vC, {vD, vE, vF, vG}  | `B:` number of listed argument registers (4 bits)<br>`C:` closure register pair (4 bits)<br>`D..G:` listed argument registers (4 bits each) | Invoke the single abstract method of the closure's functional interface with the closure as the receiver.                   | —    |
+| f4 unknown  | invoke-lambda/range                 | *(unknown)*                                                                                                                                 | Range form of `invoke-lambda`.                                                                                              | —    |
+| f5 21c      | capture-variable vA, type@BBBB      | `A:` source register or pair (8 bits)<br>`B:` type index (16 bits)                                                                          | Append the value in `vA` to the closure under construction in this frame; the type id gives the type and the width.         | —    |
+| f6 21c      | create-lambda vA, meth@BBBB         | `A:` destination closure register pair (8 bits)<br>`B:` method index (16 bits)                                                              | Create an innate closure for the referenced method from the variables captured so far in this frame.                        | —    |
+| f7 22c      | liberate-variable vA, vB, type@CCCC | `A:` destination register or pair (4 bits)<br>`B:` closure register pair (4 bits)<br>`C:` type index (16 bits)                              | Copy the next captured variable of the frame invocation from the closure in `vB` into `vA`; the type id gives its type.     | —    |
+| f8 unknown  | box-lambda vA, vB, type@CCCC        | `A:` destination object register (4 bits)<br>`B:` closure register pair (4 bits)<br>`C:` type index of the functional interface (16 bits)   | Box the closure in `vB` into an object implementing the functional interface named by the type id.                          | —    |
+| f9 22c      | unbox-lambda vA, vB, type@CCCC      | `A:` destination closure register pair (4 bits)<br>`B:` object register (4 bits)<br>`C:` type index of the functional interface (16 bits)   | Unbox the object in `vB` into a closure in `vA`, `vA+1`; the type names the functional interface the object must implement. | —    |
+| 3e 12x      | move-lambda vA, vB                  | `A:` destination closure register pair (4 bits)<br>`B:` source closure register pair (4 bits)                                               | Move a closure from one register pair to another.                                                                           | —    |
+| 3f 11x      | move-result-lambda vAA              | `A:` destination closure register pair (8 bits)                                                                                             | Move the closure result of the most recent `invoke-lambda` into the indicated register pair.                                | —    |
+| 40 11x      | return-lambda vAA                   | `A:` return value closure register pair (8 bits)                                                                                            | Return from a closure-returning method.                                                                                     | —    |
+| 41 23x      | cmp-lambda vAA, vBB, vCC            | `A:` destination register (8 bits)<br>`B:` first closure register pair (8 bits)<br>`C:` second closure register pair (8 bits)               | Compare two closures.                                                                                                       | —    |
+| 42 23x      | aget-lambda vAA, vBB, vCC           | `A:` value closure register pair (8 bits)<br>`B:` array register (8 bits)<br>`C:` index register (8 bits)                                   | Read a closure from the given array at the indicated index into the value register pair.                                    | —    |
+| 43 23x      | aput-lambda vAA, vBB, vCC           | `A:` value closure register pair (8 bits)<br>`B:` array register (8 bits)<br>`C:` index register (8 bits)                                   | Store a closure into the given array at the indicated index from the value register pair.                                   | —    |
+| 79 22c      | iget-lambda vA, vB, field@CCCC      | `A:` value closure register pair (4 bits)<br>`B:` object register (4 bits)<br>`C:` instance field reference index (16 bits)                 | Read a closure from the identified instance field into the value register pair.                                             | —    |
+| 7a 22c      | iput-lambda vA, vB, field@CCCC      | `A:` value closure register pair (4 bits)<br>`B:` object register (4 bits)<br>`C:` instance field reference index (16 bits)                 | Store a closure into the identified instance field from the value register pair.                                            | —    |
+| fa 21c      | sget-lambda vAA, field@BBBB         | `A:` value closure register pair (8 bits)<br>`B:` static field reference index (16 bits)                                                    | Read a closure from the identified static field into the value register pair.                                               | —    |
+| fb 21c      | sput-lambda vAA, field@BBBB         | `A:` value closure register pair (8 bits)<br>`B:` static field reference index (16 bits)                                                    | Store a closure into the identified static field from the value register pair.                                              | —    |
+
+**The `create-lambda` type operand.** Whether the instruction was also to carry the
+functional-interface type id of the closure it creates was left open.
+
+**The `box-lambda` format.** The format was left open; `22c` is the candidate that carries the type
+id. The implementations that existed, in the runtime and in the compiler alike, held the type in a
+string in the destination register, so the type operand never received an encoding of its own.
+
+**`invoke-lambda/range` (`f4`).** The range form of `invoke-lambda`; its format was never designed.
+
+**The additional opcodes.** The ten opcodes from `move-lambda` through `sput-lambda` are the
+closure-typed counterparts of the corresponding standard instructions, with the formats defined on
+the compiler side. None of them was ever added to the runtime: the slots `3e`–`43` and
+`79`–`7a` carry no instruction, and `fa`–`fb` carry `invoke-polymorphic` and
+`invoke-polymorphic/range` from dex version `038` on.
+
+**The closure width.** Both the runtime and the compiler speak of a one-register closure form, but
+the terminology was never settled; the two-register design might have remained the final one.
+
+## dex `007` / `009` / `012` / `013` bytecode set
+
+The dex versions `007`, `009`, `012`, and `013` define 223 instructions and the two switch payload
+tables, plus the install-time odex forms in `f2`–`fb` and, from version `009` on, `ee` and `f0`. Op
+values are hexadecimal. Versions `007` and `009` share one opcode numbering and versions `012`
+and `013` the other; where the two numberings differ, the `013` value follows the `009` value after
+a slash in the `Op & Format` column; the `013` numbering leaves `2d` and `73` unused, advancing
+`cmpl-float` through `invoke-interface` by one and the `invoke-*` `/range` variants by two. Values
+at or below `2c` and from `7b` on carry one value in both numberings. The values `77`–`7a` carry no
+instruction in `009`; `013` assigns `77` and `78` to `invoke-static/range` and
+`invoke-interface/range` and leaves `79`–`7a` unused.
+
+### Summary of the dex `007` / `009` / `012` / `013` set
 
 | Op & Format         | Mnemonic / Syntax                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Arguments                                                                                                                                     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 |---------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -412,21 +539,25 @@ from `7b` on carry one value in both versions. The values `77`–`7a` carry no i
 | d0..d7 22s          | *binop*/lit16 vA, vB, #+CCCC<br>d0: add-int/lit16<br>d1: rsub-int (reverse subtract)<br>d2: mul-int/lit16<br>d3: div-int/lit16<br>d4: rem-int/lit16<br>d5: and-int/lit16<br>d6: or-int/lit16<br>d7: xor-int/lit16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `A:` destination register (4 bits)<br>`B:` source register (4 bits)<br>`C:` signed int constant (16 bits)                                     | Perform the indicated binary op on the indicated register (first argument) and literal value (second argument), storing the result in the destination register.<br><br>**Note:** `rsub-int` does not have a suffix since this version is the main opcode of its family.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | d8..e2 22b          | *binop*/lit8 vAA, vBB, #+CC<br>d8: add-int/lit8<br>d9: rsub-int/lit8<br>da: mul-int/lit8<br>db: div-int/lit8<br>dc: rem-int/lit8<br>dd: and-int/lit8<br>de: or-int/lit8<br>df: xor-int/lit8<br>e0: shl-int/lit8<br>e1: shr-int/lit8<br>e2: ushr-int/lit8                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `A:` destination register (8 bits)<br>`B:` source register (8 bits)<br>`C:` signed int constant (8 bits)                                      | Perform the indicated binary op on the indicated register (first argument) and literal value (second argument), storing the result in the destination register.<br><br>**Note:** See below for details on the semantics of `rsub-int`.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-### Dalvik odex instructions (dex `009` / `013`)
+The `monitor-enter` and `monitor-exit` details are described with the standard-format instructions
+of the same name.
+
+### Dalvik odex instructions (dex `007` / `009` / `012` / `013`)
 
 The install-time forms replace a field or method reference with a prelinked offset or table index;
-`invoke-direct-empty` keeps a method reference index. The forms occupy `ee`, `f0` and `f2`–`fb`,
-with the values `e3`–`ed`, `ef`, `f1` and `fc`–`ff` carrying no instruction.
+`invoke-direct-empty` keeps a method reference index. The forms occupy `ee`, `f0` and `f2`–`fb`;
+version `007` defines the `f2`–`fb` forms only. The values `e3`–`ed`, `ef`, `f1` and `fc`–`ff`
+carry no instruction.
 
 | Op & Format | Mnemonic / Syntax                                                                                                                                                             | Arguments                                                                                                                         | Description                                                                                                                                                                                    |
 |-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| ee 34mi     | execute-inline {vC, vD, vE, vF}, inline@BBBB                                                                                                                                  | `A:` argument word count (8 bits, `0..4`)<br>`B:` inline-method-table index (16 bits)<br>`C..F:` argument registers (4 bits each) | Invoke the built-in implementation selected by the inline-method-table index. The result may be stored with a `move-result*` instruction immediately after.                                    |
-| f0 34c      | invoke-direct-empty {vC, vD, vE, vF}, meth@BBBB                                                                                                                               | `A:` argument word count (8 bits, `0..4`)<br>`B:` method reference index (16 bits)<br>`C..F:` argument registers (4 bits each)    | Invoke a direct method whose body is empty – in practice `Object.<init>()V` – without the call.                                                                                                |
+| ee 34mi     | execute-inline {vC, vD, vE, vF}, inline@BBBB                                                                                                                                  | `A:` argument word count (8 bits, `0..4`)<br>`B:` inline-method-table index (16 bits)<br>`C..F:` argument registers (4 bits each) | Invoke the built-in implementation selected by the inline-method-table index. The result may be stored with a `move-result*` instruction immediately after. Defined from version `009` on.     |
+| f0 34c      | invoke-direct-empty {vC, vD, vE, vF}, meth@BBBB                                                                                                                               | `A:` argument word count (8 bits, `0..4`)<br>`B:` method reference index (16 bits)<br>`C..F:` argument registers (4 bits each)    | Invoke a direct method whose body is empty – in practice `Object.<init>()V` – without the call. Defined from version `009` on.                                                                 |
 | f2..f7 22cs | i*instanceop*-quick vA, vB, fieldoff@CCCC<br>f2: iget-quick<br>f3: iget-wide-quick<br>f4: iget-object-quick<br>f5: iput-quick<br>f6: iput-wide-quick<br>f7: iput-object-quick | `A:` value register or pair; may be source or dest (4 bits)<br>`B:` object register (4 bits)<br>`C:` field byte offset (16 bits)  | Perform the identified instance field load or store directly at the resolved byte offset, without field resolution.                                                                            |
 | f8, fa 34ms | invoke-*kind*-quick {vC, vD, vE, vF}, vtaboff@BBBB<br>f8: invoke-virtual-quick<br>fa: invoke-super-quick                                                                      | `A:` argument word count (8 bits, `0..4`)<br>`B:` vtable index (16 bits)<br>`C..F:` argument registers (4 bits each)              | Invoke the virtual method at the indicated vtable slot of the receiver object (`invoke-virtual-quick`) or of the calling class's superclass (`invoke-super-quick`), without method resolution. |
 | f9, fb 3rms | invoke-*kind*-quick/range {vCCCC .. vNNNN}, vtaboff@BBBB<br>f9: invoke-virtual-quick/range<br>fb: invoke-super-quick/range                                                    | `A:` argument word count (8 bits)<br>`B:` vtable index (16 bits)<br>`C:` first argument register (16 bits)<br>`N = A + C - 1`     | Range form of `invoke-*kind*-quick`.                                                                                                                                                           |
 
-### dex `009` / `013` instruction details
+### dex `007` / `009` / `012` / `013` instruction details
 
 **`goto` and `goto/24`.** The narrow branch carries an 8-bit signed offset in code units, relative
 to the instruction address. `goto/24` carries a 24-bit signed offset: the high eight bits in the
@@ -466,7 +597,7 @@ direct method with an empty body – in practice `Object.<init>()V` – and does
 `return-void-barrier`, `invoke-object-init/range`, `execute-inline/range` or
 `throw-verification-error`.
 
-### packed-switch-payload format (dex `009` / `013`)
+### packed-switch-payload format (dex `007` / `009` / `012` / `013`)
 
 | Name      | Format          | Description                                                                                              |
 |-----------|-----------------|----------------------------------------------------------------------------------------------------------|
@@ -479,7 +610,7 @@ direct method with an empty body – in practice `Object.<init>()V` – and does
 does not list stores the fall-through offset – the address of the instruction after the two-unit
 switch instruction.
 
-### sparse-switch-payload format (dex `009` / `013`)
+### sparse-switch-payload format (dex `007` / `009` / `012` / `013`)
 
 | Name    | Format          | Description                                                                                              |
 |---------|-----------------|----------------------------------------------------------------------------------------------------------|
