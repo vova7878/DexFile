@@ -12,3 +12,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "DexFile"
 include(":smali")
+include(":ir")
