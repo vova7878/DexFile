@@ -1,13 +1,13 @@
 package com.v7878.dex.immutable.debug;
 
-import com.v7878.dex.util.Preconditions;
-
+/**
+ * An absolute debug line value, including nonstandard signed values accepted by the runtime.
+ */
 public final class LineNumber extends DebugItem {
     private final int line;
 
     private LineNumber(int line) {
-        // TODO: cache values
-        this.line = Preconditions.checkDebugLine(line);
+        this.line = line;
     }
 
     public static LineNumber of(int line) {

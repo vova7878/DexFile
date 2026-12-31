@@ -198,18 +198,6 @@ public class Preconditions {
         return addr_diff;
     }
 
-    public static int checkDebugLine(int line) {
-        // Note: the dex documentation requires the line to be at least 1.
-        // The runtime does not check it, and some code generators historically
-        // exploited that: they number lines from 0, which is invalid by the
-        // format but accepted by the runtime
-        if (line < 0) {
-            throw new IllegalArgumentException(
-                    String.format("Invalid line: %d. Must be greater than or equal to zero", line));
-        }
-        return line;
-    }
-
     public static int checkCodeAddress(int address) {
         if (address < 0) {
             throw new IllegalArgumentException(

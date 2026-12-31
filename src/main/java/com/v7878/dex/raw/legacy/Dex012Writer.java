@@ -938,10 +938,12 @@ public final class Dex012Writer extends LegacyDexWriter {
                 address[1] = address[0];
             }
         };
-        int[] line = {0, -1};
+        int[] line = {0, 0};
+        boolean[] lineEmitted = {false};
         Runnable emit_position = () -> {
-            if (line[0] != line[1]) {
-                if (line[1] == -1) line_start[0] = line[1] = line[0];
+            if (!lineEmitted[0] || line[0] != line[1]) {
+                if (!lineEmitted[0]) line_start[0] = line[1] = line[0];
+                lineEmitted[0] = true;
 
                 int addr_diff = address[0] - address[1];
                 int line_diff = line[0] - line[1];
@@ -1031,10 +1033,12 @@ public final class Dex012Writer extends LegacyDexWriter {
                 address[1] = address[0];
             }
         };
-        int[] line = {0, -1};
+        int[] line = {0, 0};
+        boolean[] lineEmitted = {false};
         Runnable emit_position = () -> {
-            if (line[0] != line[1]) {
-                if (line[1] == -1) line_start[0] = line[1] = line[0];
+            if (!lineEmitted[0] || line[0] != line[1]) {
+                if (!lineEmitted[0]) line_start[0] = line[1] = line[0];
+                lineEmitted[0] = true;
 
                 int addr_diff = address[0] - address[1];
                 int line_diff = line[0] - line[1];

@@ -232,11 +232,13 @@ public class Dex012Reader {
                 address[1] = address[0];
             }
         };
-        int[] line = {line_start, -1};
+        int[] line = {line_start, line_start};
+        boolean[] lineEmitted = {false};
         Runnable emit_line = () -> {
-            if (line[0] != line[1]) {
+            if (!lineEmitted[0] || line[0] != line[1]) {
                 out.add(LineNumber.of(line[0]));
                 line[1] = line[0];
+                lineEmitted[0] = true;
             }
         };
 
