@@ -724,13 +724,27 @@ public final class Dex007Writer extends LegacyDexWriter {
                                          ArrayList<Boolean> alive,
                                          ArrayList<List<Integer>> successors) {
         int count = entries.size();
+        var live_successors = new ArrayList<List<Integer>>(count);
+        for (int i = 0; i < count; i++) {
+            live_successors.add(new ArrayList<>());
+        }
         var live_indegree = new int[count];
         int live = 0;
-        for (int i = 0; i < count; i++) {
-            if (!alive.get(i)) continue;
+        for (int source = 0; source < count; source++) {
+            if (!alive.get(source)) continue;
             live++;
-            for (var next : successors.get(i)) {
-                if (alive.get(next)) live_indegree[next]++;
+            var seen = new boolean[count];
+            var pending = new ArrayDeque<>(successors.get(source));
+            while (!pending.isEmpty()) {
+                int next = pending.poll();
+                if (seen[next]) continue;
+                seen[next] = true;
+                if (alive.get(next)) {
+                    live_successors.get(source).add(next);
+                    live_indegree[next]++;
+                } else {
+                    pending.addAll(successors.get(next));
+                }
             }
         }
         var order = new ArrayList<Integer>(live);
@@ -743,8 +757,7 @@ public final class Dex007Writer extends LegacyDexWriter {
         while (!queue.isEmpty()) {
             int entry_index = queue.poll();
             order.add(entry_index);
-            for (var next : successors.get(entry_index)) {
-                if (!alive.get(next)) continue;
+            for (var next : live_successors.get(entry_index)) {
                 int degree = --live_indegree[next];
                 if (degree == 0) {
                     queue.add(next);

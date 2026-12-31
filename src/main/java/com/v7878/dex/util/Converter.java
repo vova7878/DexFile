@@ -24,23 +24,14 @@ public class Converter {
     }
 
     public static <T> List<T> mutableList(Iterable<T> iterable) {
-        var list = new ArrayList<T>();
-
-        if (iterable == null) {
+        if (iterable instanceof Collection<T> collection) {
+            var list = new ArrayList<>(collection);
+            list.forEach(Objects::requireNonNull);
             return list;
         }
-
-        if (iterable instanceof Collection<T> collection) {
-            list = new ArrayList<>(collection);
-            list.forEach(Objects::requireNonNull);
-        } else {
-            list = new ArrayList<>();
-            for (T tmp : iterable) {
-                list.add(Objects.requireNonNull(tmp));
-            }
-            list.trimToSize();
-        }
-
+        var list = new ArrayList<T>();
+        CollectionUtils.addAll(list, iterable);
+        list.trimToSize();
         return list;
     }
 

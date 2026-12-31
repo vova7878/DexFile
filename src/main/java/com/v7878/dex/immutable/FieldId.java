@@ -18,6 +18,14 @@ public final class FieldId extends MemberId implements Comparable<FieldId> {
         this.name = Objects.requireNonNull(name);
         this.type = Objects.requireNonNull(type);
         checkDeclaringClass();
+        checkName(name);
+        checkFieldType(type);
+    }
+
+    static void checkFieldType(TypeId type) {
+        if (type.isVoid()) {
+            throw new IllegalArgumentException("Field type must not be void");
+        }
     }
 
     public static FieldId of(TypeId declaring_class, String name, TypeId type) {
@@ -30,13 +38,13 @@ public final class FieldId extends MemberId implements Comparable<FieldId> {
                 field.getName(), TypeId.of(field.getType()));
     }
 
+    /**
+     * Names a field of the declaring enum type using {@link Enum#name()}.
+     * The reference may not resolve if the field was renamed or removed.
+     */
     public static FieldId of(Enum<?> e) {
         Objects.requireNonNull(e);
         TypeId declaring_class = TypeId.of(e.getDeclaringClass());
-        // TODO: the runtime does not require an enum to keep its constants as
-        //  fields (only values[] is used), and R8 may drop or rename them,
-        //  leaving the values only in the array; the format gives no
-        //  alternative to the field reference
         return new FieldId(declaring_class, e.name(), declaring_class);
     }
 

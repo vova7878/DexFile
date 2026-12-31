@@ -2,6 +2,7 @@ package com.v7878.collections;
 
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Spliterator;
 import java.util.function.IntFunction;
@@ -11,34 +12,31 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 /**
- * A sorted set of partially ordered elements with index access and a
- * freeze/duplicate lifecycle.
+ * A set indexed in natural element order, or in reverse order for a descending view.
+ * Elements are non-null.
+ * A comparison result of zero identifies a single element; operations ending in
+ * {@code Exactly} additionally require equality. Two indexed sets are equal when
+ * their elements are equal at each index and their sizes match.
  * <p>
- * Iteration and the indices follow the element order, and one element
- * is kept per comparison order: two elements that compare equal never
- * coexist, even when they are not {@code equals}. Index {@code 0}
- * holds the smallest element; every index accessor checks
- * {@code 0 <= index < size()}.
+ * Indices start at zero. Invalid indices and invalid half-open index ranges throw
+ * {@link IndexOutOfBoundsException}. Iterators read by index and are not fail-fast;
+ * changes before the cursor can skip or repeat elements.
  * <p>
- * The queries come in two modes: by order, working with the element
- * that compares equal to the argument, and exactly, additionally
- * requiring {@code equals} on that element. Every mutation works by
- * order and throws {@link UnsupportedOperationException} after
- * {@link #freeze()}; the bulk operations treat a {@code null}
- * argument as empty.
+ * Ranges follow this set's iteration order. Inverted element bounds throw
+ * {@link IllegalArgumentException} for {@code subSet}; inverted comparison bounds
+ * yield an empty range. {@code removeRange} removes nothing for inverted bounds.
+ * All subSet, headSet and tailSet results are frozen snapshots. They may share
+ * storage with a frozen source.
  * <p>
- * Every subSet/headSet/tailSet range is an unmodifiable view sharing
- * this set's content when it is frozen, and a detached frozen copy
- * when it is mutable.
+ * A unary comparison compares a stored element to a target in natural order, even
+ * in descending views. Return a negative number before the target, zero at the
+ * target and a positive number after it. Results are undefined if the signs do
+ * not follow natural order or more than one element matches.
  * <p>
- * Searches take an external unary comparator: it receives a container
- * element and returns the sign of that element compared to the sought
- * target the closure captures. Negative means the element sorts before
- * the target, {@code 0} a match, positive after it. The comparator
- * must agree with the elements' natural order: when it orders them
- * differently, or its order is coarser - it returns {@code 0} for
- * elements that {@code compareTo} distinguishes - the result is
- * undefined.
+ * A set obtained from a map is a live read-only view. Its mutators always throw
+ * {@link UnsupportedOperationException}.
+ * Bulk mutators on other sets ignore a null iterable, including {@code retainAll}.
+ * Callbacks must not modify or freeze this set.
  */
 public sealed interface IndexedSet<E extends Comparable<? super E>>
         extends Iterable<E> permits AbstractIndexedSet {
@@ -51,12 +49,16 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     }
 
     /**
-     * Seals and returns {@code this}; idempotent.
+     * Permanently prevents mutation and returns this set. Repeated calls are harmless.
+     * Mutators throw {@link UnsupportedOperationException} when frozen.
+     * Freezing a key or entry view also freezes its map.
+     * Elements must retain stable equality and hash codes once frozen.
      */
     IndexedSet<E> freeze();
 
     /**
-     * {@code this} when frozen; a writable copy when mutable.
+     * Returns this set if frozen, otherwise an independent writable shallow copy
+     * in the same iteration order.
      */
     IndexedSet<E> duplicate();
 
@@ -66,7 +68,7 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     int size();
 
     /**
-     * Whether no element is kept.
+     * Whether this set is empty.
      */
     boolean isEmpty();
 
@@ -77,7 +79,7 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
 
     /**
      * The index of the element comparing equal to {@code element}, or
-     * {@code ~(insertion point)} when the order is absent.
+     * {@code ~(insertion point)} when absent.
      */
     int indexOf(E element);
 
@@ -95,6 +97,8 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     /**
      * Whether every element of {@code elements} has an element of its
      * order kept here; an empty argument is contained.
+     *
+     * @throws NullPointerException if the iterable is null
      */
     boolean containsAll(Iterable<?> elements);
 
@@ -123,9 +127,8 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     boolean addAll(Iterable<? extends E> elements);
 
     /**
-     * Adds each element of {@code elements}, and an element whose
-     * order is already kept takes its place; of incoming elements
-     * sharing one order the last wins.
+     * Inserts each element, replacing any element that compares equal.
+     * The last element of each comparison group wins.
      */
     void replaceAll(Iterable<? extends E> elements);
 
@@ -256,11 +259,15 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
 
     /**
      * The smallest element.
+     *
+     * @throws NoSuchElementException if empty
      */
     E first();
 
     /**
      * The largest element.
+     *
+     * @throws NoSuchElementException if empty
      */
     E last();
 
@@ -289,13 +296,13 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     E higher(E element);
 
     /**
-     * The exact element the comparison targets, or {@code null}.
+     * The element matching the comparison, or {@code null}.
      */
     E find(ToIntFunction<? super E> comparison);
 
     /**
      * The index of the element the comparison targets, or
-     * {@code ~(insertion point)} when the order is absent.
+     * {@code ~(insertion point)} when absent.
      */
     int findIndex(ToIntFunction<? super E> comparison);
 
@@ -345,9 +352,8 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     IndexedSet<E> subSet(int fromIndex, int toIndex);
 
     /**
-     * The elements at and above {@code fromElement} and below
-     * {@code toElement}, each bound included exactly when its flag is
-     * set.
+     * The elements between {@code fromElement} and {@code toElement}, including each
+     * bound only when its flag is set.
      */
     IndexedSet<E> subSet(E fromElement, boolean fromInclusive,
                          E toElement, boolean toInclusive);
@@ -359,8 +365,7 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     IndexedSet<E> headSet(E toElement, boolean inclusive);
 
     /**
-     * The elements at and above {@code fromElement}, the bound
-     * included when {@code inclusive}.
+     * The elements following {@code fromElement}, including the bound if requested.
      */
     IndexedSet<E> tailSet(E fromElement, boolean inclusive);
 
@@ -430,18 +435,11 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     }
 
     /**
-     * This set's elements in iteration order, in the array
-     * {@code generator} builds for this size.
+     * Passes this set's size to {@code generator}, then fills the result as for
+     * {@link #toArray(Object[])}.
      */
-    @SuppressWarnings("unchecked")
     default <T> T[] toArray(IntFunction<T[]> generator) {
-        Objects.requireNonNull(generator);
-        T[] out = generator.apply(size());
-        int i = 0;
-        for (var element : this) {
-            out[i++] = (T) element;
-        }
-        return out;
+        return toArray(generator.apply(size()));
     }
 
     /**
@@ -472,8 +470,7 @@ public sealed interface IndexedSet<E extends Comparable<? super E>>
     Iterator<E> descendingIterator();
 
     /**
-     * This set's content presented in reverse: iteration, indices and
-     * the navigation bounds run from the largest element down.
+     * A live view in reverse order. Mutations and freezing affect both presentations.
      */
     IndexedSet<E> descendingSet();
 }

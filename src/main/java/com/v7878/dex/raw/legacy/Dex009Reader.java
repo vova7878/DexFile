@@ -315,7 +315,7 @@ public class Dex009Reader {
 
             var code = code_off == NO_OFFSET ? null :
                     (!reader.options().hasMethodBodies() ?
-                            CodeItem.EMPTY : readCodeItem(reader, mid, code_off));
+                            CodeItem.placeholder(mid, access_flags) : readCodeItem(reader, mid, code_off));
             DebugInfo debug_info = code == null ? null : code.debug_info();
             list.add(MethodDef.of(mid.getName(), mid.getReturnType(),
                     Parameter.listOf(mid.getParameterTypes()), access_flags, 0,

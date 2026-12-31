@@ -9,60 +9,53 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.stream.IntStream;
 
-public final class IntSet implements Iterable<Integer> {
+/**
+ * A writable {@link IntSetView} with zero-based indices. Inserting or removing
+ * an element shifts the indices of all larger elements.
+ */
+public final class IntSet implements IntSetView {
     private boolean ro;
     private int[] array;
     private int size;
     private transient int hash = HashUtils.NO_HASH;
 
+    /**
+     * Creates an empty writable set.
+     */
     public IntSet() {
         this(0);
     }
 
+    /**
+     * Creates an empty set with the requested capacity. Nonpositive capacities mean zero.
+     */
     public IntSet(int initialCapacity) {
         this.array = initialCapacity <= 0 ? EmptyArrays.INT : new int[initialCapacity];
         this.size = 0;
         this.ro = false;
     }
 
+    /**
+     * Creates an independent writable copy of the current values.
+     */
     public IntSet(IntSet other) {
-        var length = other.size;
-        this.size = length;
-        if (length == 0) {
-            this.array = EmptyArrays.INT;
-        } else {
-            this.array = other.array.clone();
-        }
+        this((IntSetView) other);
+    }
+
+    /**
+     * Creates an independent writable copy of the current values.
+     */
+    public IntSet(IntSetView other) {
+        this.array = other.toArray();
+        this.size = array.length;
         this.ro = false;
     }
 
-    IntSet(IntSet other, boolean ro) {
-        var length = other.size;
-        this.size = length;
-        if (length == 0) {
-            this.array = EmptyArrays.INT;
-        } else {
-            if (ro) {
-                this.array = other.array;
-                if (!trimToSize()) {
-                    this.array = this.array.clone();
-                }
-            } else {
-                this.array = other.array.clone();
-            }
-        }
-        this.ro = ro;
-    }
+    private static final IntSet EMPTY = new IntSet().freeze();
 
-    IntSet(int[] array, int size, boolean ro) {
-        this.array = array;
-        this.size = size;
-        this.ro = ro;
-    }
-
-    private static final IntSet EMPTY = new IntSet(
-            EmptyArrays.INT, 0, true);
-
+    /**
+     * Returns the shared frozen empty set.
+     */
     public static IntSet empty() {
         return EMPTY;
     }
@@ -70,10 +63,16 @@ public final class IntSet implements Iterable<Integer> {
     /**
      * A frozen set returns itself; a mutable set returns a writable copy.
      */
+    @Override
     public IntSet duplicate() {
-        return ro ? this : new IntSet(this, false);
+        return ro ? this : new IntSet(this);
     }
 
+    /**
+     * Permanently freezes this set and returns it. Repeated calls return the same set.
+     * All mutators, including capacity changes and iterator removal, then throw
+     * {@link UnsupportedOperationException}, even if they would have no effect.
+     */
     public IntSet freeze() {
         if (ro) {
             return this;
@@ -89,6 +88,9 @@ public final class IntSet implements Iterable<Integer> {
         }
     }
 
+    /**
+     * Reserves space for at least {@code minCapacity} values without changing the size.
+     */
     public void ensureCapacity(int minCapacity) {
         checkWritable();
         if (minCapacity > array.length) {
@@ -96,20 +98,28 @@ public final class IntSet implements Iterable<Integer> {
         }
     }
 
+    @Override
     public int indexOf(int value) {
         return ArraySupport.binarySearch(array, 0, size, value);
     }
 
+    @Override
     public boolean contains(int value) {
         return indexOf(value) >= 0;
     }
 
-    private void removeAtRaw(int index) {
-        int from = index + 1;
-        if (from < size) {
-            System.arraycopy(array, from, array, index, size - from);
+    private int lowerBound(int value) {
+        int index = indexOf(value);
+        return index >= 0 ? index : ~index;
+    }
+
+    private boolean removeSlice(int from, int to) {
+        if (from == to) {
+            return false;
         }
-        size--;
+        System.arraycopy(array, to, array, from, size - to);
+        size -= to - from;
+        return true;
     }
 
     /**
@@ -119,16 +129,21 @@ public final class IntSet implements Iterable<Integer> {
         checkWritable();
         int i = indexOf(value);
         if (i >= 0) {
-            removeAtRaw(i);
+            removeSlice(i, i + 1);
             return true;
         }
         return false;
     }
 
+    /**
+     * Removes the value at the given index.
+     *
+     * @throws IndexOutOfBoundsException if the index is outside {@code [0, size())}
+     */
     public void removeAt(int index) {
         checkWritable();
         Objects.checkIndex(index, size);
-        removeAtRaw(index);
+        removeSlice(index, index + 1);
     }
 
     /**
@@ -142,39 +157,19 @@ public final class IntSet implements Iterable<Integer> {
         if (to_value <= from_value) {
             return false;
         }
-        // each search result is the first index of a value >= the bound
-        int from = indexOf(from_value);
-        from = from >= 0 ? from : ~from;
-        int to = indexOf(to_value);
-        to = to >= 0 ? to : ~to;
-        if (from >= to) {
-            return false;
-        }
-        if (to < size) {
-            // The roles are swapped on purpose: 'to' is the source and
-            // 'from' the destination of this copy
-            System.arraycopy(array, to, array, from, size - to);
-        }
-        size -= to - from;
-        return true;
+        return removeSlice(lowerBound(from_value), lowerBound(to_value));
     }
 
     /**
-     * @return {@code true} if at least one value was removed
+     * Removes the values at indices in {@code [from_index, to_index)}.
+     *
+     * @return whether the range was nonempty
+     * @throws IndexOutOfBoundsException unless {@code 0 <= from_index <= to_index <= size()}
      */
     public boolean removeAtRange(int from_index, int to_index) {
         checkWritable();
         Objects.checkFromToIndex(from_index, to_index, size);
-        if (to_index <= from_index) {
-            return false;
-        }
-        if (to_index < size) {
-            // The roles are swapped on purpose: 'to' is the source and
-            // 'from' the destination of this copy
-            System.arraycopy(array, to_index, array, from_index, size - to_index);
-        }
-        size -= to_index - from_index;
-        return true;
+        return removeSlice(from_index, to_index);
     }
 
     /**
@@ -197,17 +192,16 @@ public final class IntSet implements Iterable<Integer> {
      * An empty or inverted range adds nothing.
      *
      * @return {@code true} if at least one value was inserted
+     * @throws OutOfMemoryError if the resulting set cannot fit in an array;
+     *                          the set is unchanged in that case
      */
     public boolean addRange(int from_value, int to_value) {
         checkWritable();
         if (to_value <= from_value) {
             return false;
         }
-        // each search result is the first index of a value >= the bound
-        int from = indexOf(from_value);
-        from = from >= 0 ? from : ~from;
-        int to = indexOf(to_value);
-        to = to >= 0 ? to : ~to;
+        int from = lowerBound(from_value);
+        int to = lowerBound(to_value);
         long missed = (long) to_value - from_value - (to - from);
         if (missed == 0) {
             return false;
@@ -218,22 +212,10 @@ public final class IntSet implements Iterable<Integer> {
         }
         int added = (int) missed;
         ensureCapacity(size + added);
-        if (to < size) {
-            // The roles are swapped on purpose: 'to' is the source and
-            // 'from' the destination of this copy
-            System.arraycopy(array, to, array, to + added, size - to);
-        }
-        // merge the range with the present values, largest first
-        int i = to;
-        int value = to_value;
-        for (int write = to + added; write > from; write--) {
-            if (i > from && array[i - 1] == value - 1) {
-                array[write - 1] = array[i - 1];
-                i--;
-            } else {
-                array[write - 1] = value - 1;
-            }
-            value--;
+        System.arraycopy(array, to, array, to + added, size - to);
+        int value = from_value;
+        for (int i = from; i < to + added; i++) {
+            array[i] = value++;
         }
         size += added;
         return true;
@@ -243,19 +225,45 @@ public final class IntSet implements Iterable<Integer> {
      * @return {@code true} if at least one value was inserted
      */
     public boolean addAll(IntSet other) {
+        return addAll((IntSetView) other);
+    }
+
+    /**
+     * Adds the current values of the view and returns whether the set changed.
+     */
+    public boolean addAll(IntSetView other) {
         checkWritable();
-        Objects.requireNonNull(other);
-        int length = other.size;
-        if (length == 0) {
+        int length = other.size();
+        if (length == 0 || other == this) {
             return false;
         }
-        ensureCapacity(size + length);
-        int[] other_array = other.array;
-        boolean changed = false;
-        for (int i = 0; i < length; i++) {
-            changed |= add(other_array[i]);
+        if (length == 1) return add(other.first());
+
+        // Count missing values before growing. The two sorted inputs can then
+        // be merged from the end without overwriting unread elements.
+        int added = length;
+        int cursor = lowerBound(other.first());
+        for (int i = 0; i < length && cursor < size; i++) {
+            var value = other.at(i);
+            while (cursor < size && array[cursor] < value) cursor++;
+            if (cursor < size && array[cursor] == value) {
+                added--;
+                cursor++;
+            }
         }
-        return changed;
+        if (added == 0) return false;
+        if (added > Integer.MAX_VALUE - size) throw new OutOfMemoryError();
+        ensureCapacity(size + added);
+        int read = size;
+        int write = size + added;
+        for (int i = length - 1; i >= 0 && write > read; i--) {
+            var value = other.at(i);
+            while (read > 0 && array[read - 1] > value) array[--write] = array[--read];
+            if (read > 0 && array[read - 1] == value) read--;
+            array[--write] = value;
+        }
+        size += added;
+        return true;
     }
 
     /**
@@ -276,10 +284,12 @@ public final class IntSet implements Iterable<Integer> {
         return changed;
     }
 
+    @Override
     public int size() {
         return size;
     }
 
+    @Override
     public boolean isEmpty() {
         return size == 0;
     }
@@ -290,29 +300,37 @@ public final class IntSet implements Iterable<Integer> {
         }
     }
 
+    @Override
     public int at(int index) {
         Objects.checkIndex(index, size);
         return array[index];
     }
 
+    @Override
     public int first() {
         checkNotEmpty();
         return at(0);
     }
 
+    @Override
     public int last() {
         checkNotEmpty();
         return at(size - 1);
     }
 
+    @Override
     public int[] toArray() {
         return Arrays.copyOf(array, size);
     }
 
+    @Override
     public IntStream stream() {
         return Arrays.stream(array, 0, size);
     }
 
+    /**
+     * Removes all values.
+     */
     public void clear() {
         checkWritable();
         size = 0;
@@ -320,7 +338,11 @@ public final class IntSet implements Iterable<Integer> {
 
     @Override
     public String toString() {
-        int length = size;
+        return format(this);
+    }
+
+    static String format(IntSetView set) {
+        int length = set.size();
         if (length <= 0) {
             return "{}";
         }
@@ -330,13 +352,16 @@ public final class IntSet implements Iterable<Integer> {
             if (i > 0) {
                 buffer.append(", ");
             }
-            int key = at(i);
+            int key = set.at(i);
             buffer.append(key);
         }
         buffer.append('}');
         return buffer.toString();
     }
 
+    /**
+     * Returns whether the other set is non-null and has the same values.
+     */
     public boolean contentEquals(IntSet other) {
         if (other == null) {
             return false;
@@ -352,8 +377,8 @@ public final class IntSet implements Iterable<Integer> {
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
-        return obj instanceof IntSet other
-                && contentEquals(other);
+        if (obj instanceof IntSet other) return contentEquals(other);
+        return obj instanceof IntSetView other && contentEquals(other);
     }
 
     @Override
@@ -366,16 +391,14 @@ public final class IntSet implements Iterable<Integer> {
         return h;
     }
 
+    @Override
     public int computeHashCode() {
-        int h = 1;
-        int length = size;
-        for (int index = 0; index < length; index++) {
-            var value = array[index];
-            h = 31 * h + Integer.hashCode(value);
-        }
-        return h;
+        return IntSetView.super.computeHashCode();
     }
 
+    /**
+     * Discards spare capacity and returns whether the capacity decreased.
+     */
     public boolean trimToSize() {
         checkWritable();
         int length = size;

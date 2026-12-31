@@ -27,6 +27,8 @@ public final class FieldDef extends MemberDef implements Comparable<FieldDef> {
         Objects.requireNonNull(name);
         Objects.requireNonNull(type);
         this.annotations = Objects.requireNonNull(annotations).freeze();
+        MemberId.checkName(name);
+        FieldId.checkFieldType(type);
         if ((access_flags & ACC_STATIC) == 0 && initial_value != null) {
             throw new IllegalArgumentException("Instance fields can`t have initial value");
         } else if (initial_value != null) {

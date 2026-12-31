@@ -32,7 +32,7 @@ import java.util.function.BiConsumer;
 import java.util.function.IntFunction;
 
 class AnalysisUtils {
-    private static void iterate_sources(IntFunction<Position> code_map, Register reg,
+    private static void iterate_sources(IntFunction<Position> code_map, RegisterLine firstLine, Register reg,
                                         BiConsumer<Position, Register> action) {
         Objects.requireNonNull(reg);
         Objects.requireNonNull(action);
@@ -67,14 +67,11 @@ class AnalysisUtils {
             if (ident.produced() && pos.outputs().contains(ident.slot())) {
                 // The instruction at this address produced the value
                 action.accept(pos, tmp);
-            } else if (pos.isFirst()) {
-                // The entry position has no predecessors: a value that is
-                // not produced there flows in from the parameter line
-                todo.add(pos.before().at(ident.slot()));
             } else {
-                // The value was joined here or the instruction only refined
-                // the value flowing into it; before() is exactly the merge
-                // of the incoming edges, so those edges are all that is left
+                if (pos.isFirst()) {
+                    // Method entry contributes alongside any back edges to address zero.
+                    todo.add(firstLine.at(ident.slot()));
+                }
                 for (var trans : pos.predecessors()) {
                     var parent = code_map.apply(trans.address());
                     var line = trans.isNormal() ? parent.after() : parent.before();
@@ -84,13 +81,13 @@ class AnalysisUtils {
         }
     }
 
-    public static Set<Register> value_sources(IntFunction<Position> code_map, Register reg) {
+    public static Set<Register> value_sources(IntFunction<Position> code_map, RegisterLine firstLine, Register reg) {
         var values = new LinkedHashSet<Register>();
-        iterate_sources(code_map, reg, (pos, target) -> values.add(target));
+        iterate_sources(code_map, firstLine, reg, (pos, target) -> values.add(target));
         return Collections.unmodifiableSet(values);
     }
 
-    public static IntSet constant_values(IntFunction<Position> code_map, Register reg) {
+    public static IntSet constant_values(IntFunction<Position> code_map, RegisterLine firstLine, Register reg) {
         var kind = reg.getConstantKind();
         if (kind == null) {
             throw new IllegalArgumentException("Not a constant register " + reg);
@@ -101,7 +98,7 @@ class AnalysisUtils {
         }
 
         var values = new IntSet();
-        iterate_sources(code_map, reg, (pos, target) -> {
+        iterate_sources(code_map, firstLine, reg, (pos, target) -> {
             var insn = pos.instruction();
             if (insn instanceof LiteralInstruction src) {
                 values.add(src.getLiteral());
@@ -118,7 +115,7 @@ class AnalysisUtils {
         return values.freeze();
     }
 
-    public static LongSet wide_constant_values(IntFunction<Position> code_map, Register reg) {
+    public static LongSet wide_constant_values(IntFunction<Position> code_map, RegisterLine firstLine, Register reg) {
         var kind = reg.getConstantKind();
         if (kind == null) {
             throw new IllegalArgumentException("Not a constant register " + reg);
@@ -129,7 +126,7 @@ class AnalysisUtils {
         }
 
         var values = new LongSet();
-        iterate_sources(code_map, reg, (pos, target) -> {
+        iterate_sources(code_map, firstLine, reg, (pos, target) -> {
             Instruction insn = pos.instruction();
             if (insn instanceof WideLiteralInstruction src) {
                 values.add(src.getWideLiteral());
@@ -145,7 +142,7 @@ class AnalysisUtils {
         return values.freeze();
     }
 
-    public static Set<Object> ref_constant_values(IntFunction<Position> code_map, Register reg) {
+    public static Set<Object> ref_constant_values(IntFunction<Position> code_map, RegisterLine firstLine, Register reg) {
         var kind = reg.getConstantKind();
         if (kind == null) {
             throw new IllegalArgumentException("Not a constant register " + reg);
@@ -156,7 +153,7 @@ class AnalysisUtils {
         }
 
         var values = new LinkedHashSet<>();
-        iterate_sources(code_map, reg, (pos, target) -> {
+        iterate_sources(code_map, firstLine, reg, (pos, target) -> {
             if (target.isZeroOrNull()) {
                 values.add(null);
             } else {

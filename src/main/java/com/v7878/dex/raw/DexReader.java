@@ -214,6 +214,7 @@ import com.v7878.dex.raw.legacy.Dex012Reader;
 import com.v7878.dex.raw.legacy.Dex013Reader;
 import com.v7878.dex.util.CachedFixedSizeList;
 import com.v7878.dex.util.MemberUtils;
+import com.v7878.dex.util.ShortyUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -234,6 +235,12 @@ public final class DexReader implements DexReaderCache {
                            List<Instruction> instructions, IndexedSet<TryBlock> tries) {
         public static final CodeItem EMPTY = new CodeItem(255, 0, 0, null,
                 Collections.emptyList(), IndexedSet.empty());
+
+        public static CodeItem placeholder(MethodId id, int access_flags) {
+            int inputs = ShortyUtils.getInputRegisterCount(id.getParameterTypes(), access_flags);
+            return inputs <= EMPTY.registers() ? EMPTY :
+                    new CodeItem(inputs, inputs, 0, null, List.of(), IndexedSet.empty());
+        }
     }
 
     public record ClassDefHeader(
@@ -673,6 +680,7 @@ public final class DexReader implements DexReaderCache {
         return data_buffer.duplicateAt(offset);
     }
 
+    @Override
     public int getFileSize() {
         return file_size;
     }
@@ -815,6 +823,19 @@ public final class DexReader implements DexReaderCache {
         };
     }
 
+    private static void checkEntries(RandomInput in, long count, int width, String kind) {
+        int remaining = in.size() - in.position();
+        if (count > remaining / width) {
+            throw new IllegalStateException("Invalid " + kind + " count " + count
+                    + " at offset " + in.position() + ": " + remaining + " bytes remaining");
+        }
+    }
+
+    // Reserve only a small prefix until the entries have actually been read.
+    private static int initialCapacity(int count) {
+        return Math.min(count, 1024);
+    }
+
     private List<TypeId> readTypeList(int offset) {
         return switch (version) {
             case DEX013 -> Dex013Reader.readTypeList(this, offset);
@@ -824,7 +845,8 @@ public final class DexReader implements DexReaderCache {
             default -> {
                 var in = dataAt(offset);
                 int size = in.readSmallUInt();
-                var out = new ArrayList<TypeId>(size);
+                checkEntries(in, size, Short.BYTES, "type list");
+                var out = new ArrayList<TypeId>(initialCapacity(size));
                 for (int i = 0; i < size; i++) {
                     out.add(i, getType(in.readUShort()));
                 }
@@ -837,47 +859,75 @@ public final class DexReader implements DexReaderCache {
         return typelist_cache.apply(offset);
     }
 
-    private EncodedArray readEncodedArray(RandomInput in) {
-        int size = in.readSmallULeb128();
-        List<EncodedValue> value = new ArrayList<>(size);
-        for (int i = 0; i < size; i++) {
-            value.add(i, readEncodedValue(in));
-        }
-        value = Collections.unmodifiableList(value);
-        return EncodedArray.raw(value);
-    }
-
     private EncodedArray readEncodedArray(int offset) {
-        return readEncodedArray(dataAt(offset));
+        return (EncodedArray) readContainer(dataAt(offset), ValueType.ARRAY);
     }
 
     public EncodedArray getEncodedArray(int offset) {
         return encoded_array_cache.apply(offset);
     }
 
-    private AnnotationElement readAnnotationElement(RandomInput in) {
-        var name = getString(in.readSmallULeb128());
-        var value = readEncodedValue(in);
-        return AnnotationElement.of(name, value);
-    }
+    private static final class ValueFrame {
+        final ValueFrame parent;
+        final TypeId annotationType;
+        final ArrayIndexedSet<AnnotationElement> elements;
+        final ArrayList<EncodedValue> values;
+        int remaining;
+        String name;
 
-    private EncodedAnnotation readEncodedAnnotation(RandomInput in) {
-        TypeId type = getType(in.readSmallULeb128());
-        int size = in.readSmallULeb128();
-        var elements = new ArrayIndexedSet<AnnotationElement>(size);
-        for (int i = 0; i < size; i++) {
-            MemberUtils.addAnnotationElement(
-                    elements, readAnnotationElement(in));
+        ValueFrame(ValueFrame parent, TypeId annotationType, RandomInput in) {
+            this.parent = parent;
+            this.annotationType = annotationType;
+            remaining = in.readSmallULeb128();
+            // One tag per value, plus at least one byte per annotation name index.
+            checkEntries(in, remaining, annotationType == null ? 1 : 2, "encoded value");
+            int capacity = initialCapacity(remaining);
+            elements = annotationType == null ? null : new ArrayIndexedSet<>(capacity);
+            values = annotationType == null ? new ArrayList<>(capacity) : null;
         }
-        return EncodedAnnotation.raw(type, elements);
+
+        void append(EncodedValue value) {
+            if (annotationType == null) {
+                values.add(value);
+            } else {
+                MemberUtils.addAnnotationElement(elements, AnnotationElement.of(name, value));
+            }
+            remaining--;
+        }
+
+        EncodedValue finish() {
+            return annotationType == null ? EncodedArray.raw(Collections.unmodifiableList(values))
+                    : EncodedAnnotation.raw(annotationType, elements);
+        }
     }
 
-    private EncodedValue readEncodedValue(RandomInput in) {
-        int type_and_arg = in.readUByte();
-        int arg = (type_and_arg & 0xe0) >> 5;
-        int int_type = type_and_arg & 0x1f;
-        var type = ValueType.of(int_type);
-        checkEncodedValueArg(type, arg, in.position() - 1);
+    private EncodedValue readContainer(RandomInput in, ValueType root) {
+        var frame = new ValueFrame(null, root == ValueType.ARRAY ? null : getType(in.readSmallULeb128()), in);
+        while (true) {
+            if (frame.remaining == 0) {
+                var value = frame.finish();
+                frame = frame.parent;
+                if (frame == null) return value;
+                frame.append(value);
+                continue;
+            }
+            if (frame.annotationType != null) {
+                frame.name = getString(in.readSmallULeb128());
+            }
+            int header = in.readUByte();
+            int arg = header >>> 5;
+            var type = ValueType.of(header & 0x1f);
+            checkEncodedValueArg(type, arg, in.position() - 1);
+            switch (type) {
+                case ARRAY -> frame = new ValueFrame(frame, null, in);
+                case ANNOTATION ->
+                        frame = new ValueFrame(frame, getType(in.readSmallULeb128()), in);
+                default -> frame.append(readScalar(in, type, arg));
+            }
+        }
+    }
+
+    private EncodedValue readScalar(RandomInput in, ValueType type, int arg) {
         return switch (type) {
             case BOOLEAN -> EncodedBoolean.of(arg != 0);
             case BYTE -> EncodedByte.of((byte) ValueCoder.readSignedInt(in, arg));
@@ -905,8 +955,7 @@ public final class DexReader implements DexReaderCache {
                     ValueCoder.readUnsignedInt(in, arg, false)));
             case METHOD_HANDLE -> EncodedMethodHandle.of(getMethodHandle(
                     ValueCoder.readUnsignedInt(in, arg, false)));
-            case ARRAY -> readEncodedArray(in);
-            case ANNOTATION -> readEncodedAnnotation(in);
+            case ARRAY, ANNOTATION -> throw shouldNotReachHere();
         };
     }
 
@@ -939,7 +988,7 @@ public final class DexReader implements DexReaderCache {
             default -> {
                 var in = dataAt(offset);
                 var visibility = AnnotationVisibility.of(in.readUByte());
-                var encoded_annotation = readEncodedAnnotation(in);
+                var encoded_annotation = (EncodedAnnotation) readContainer(in, ValueType.ANNOTATION);
                 yield Annotation.of(visibility, encoded_annotation);
             }
         };
@@ -952,7 +1001,8 @@ public final class DexReader implements DexReaderCache {
     private IndexedSet<Annotation> readAnnotationSet(int offset) {
         var in = dataAt(offset);
         int size = in.readSmallUInt();
-        var out = new ArrayIndexedSet<Annotation>(size);
+        checkEntries(in, size, Integer.BYTES, "annotation set");
+        var out = new ArrayIndexedSet<Annotation>(initialCapacity(size));
         for (int i = 0; i < size; i++) {
             MemberUtils.addAnnotation(
                     out, getAnnotation(in.readSmallUInt()));
@@ -967,7 +1017,8 @@ public final class DexReader implements DexReaderCache {
     private List<IndexedSet<Annotation>> readAnnotationSetList(int offset) {
         var in = dataAt(offset);
         int size = in.readSmallUInt();
-        var out = new ArrayList<IndexedSet<Annotation>>(size);
+        checkEntries(in, size, Integer.BYTES, "annotation set references");
+        var out = new ArrayList<IndexedSet<Annotation>>(initialCapacity(size));
         for (int i = 0; i < size; i++) {
             int annotations_off = in.readSmallUInt();
             IndexedSet<Annotation> annotations = annotations_off == NO_OFFSET ?
@@ -982,7 +1033,7 @@ public final class DexReader implements DexReaderCache {
     }
 
     private IntMap<IndexedSet<Annotation>> readAnnotationSetMap(RandomInput in, int size) {
-        var out = new IntMap<IndexedSet<Annotation>>(size);
+        var out = new IntMap<IndexedSet<Annotation>>(initialCapacity(size));
         for (int i = 0; i < size; i++) {
             int id = in.readSmallUInt();
             var set = getAnnotationSet(in.readSmallUInt());
@@ -992,7 +1043,7 @@ public final class DexReader implements DexReaderCache {
     }
 
     private IntMap<List<IndexedSet<Annotation>>> readAnnotationSetListMap(RandomInput in, int size) {
-        var out = new IntMap<List<IndexedSet<Annotation>>>(size);
+        var out = new IntMap<List<IndexedSet<Annotation>>>(initialCapacity(size));
         for (int i = 0; i < size; i++) {
             int id = in.readSmallUInt();
             var list = getAnnotationSetList(in.readSmallUInt());
@@ -1012,6 +1063,8 @@ public final class DexReader implements DexReaderCache {
                 int fields_size = in.readSmallUInt();
                 int methods_size = in.readSmallUInt();
                 int parameters_size = in.readSmallUInt();
+                checkEntries(in, (long) fields_size + methods_size + parameters_size,
+                        2 * Integer.BYTES, "annotation directory");
                 IndexedSet<Annotation> class_annotations = class_annotations_off == NO_OFFSET ?
                         IndexedSet.empty() : getAnnotationSet(class_annotations_off);
                 IntMap<IndexedSet<Annotation>> field_annotations = fields_size == 0 ?
@@ -1309,7 +1362,8 @@ public final class DexReader implements DexReaderCache {
         List<String> parameter_names;
         {
             int parameters_size = in.readSmallULeb128();
-            parameter_names = new ArrayList<>(parameters_size);
+            checkEntries(in, parameters_size, 1, "parameter names");
+            parameter_names = new ArrayList<>(initialCapacity(parameters_size));
             for (int i = 0; i < parameters_size; i++) {
                 int name_idx = in.readULeb128() - 1;
                 parameter_names.add(name_idx == NO_INDEX ?
@@ -1329,7 +1383,8 @@ public final class DexReader implements DexReaderCache {
             RandomInput in, int count, IntSupplier hiddenapi,
             IntMap<IndexedSet<Annotation>> annotations_map,
             List<EncodedValue> static_values, boolean static_list) {
-        List<FieldDef> out = new ArrayList<>(count);
+        checkEntries(in, count, 2, "encoded fields");
+        List<FieldDef> out = new ArrayList<>(initialCapacity(count));
         int index = 0;
         for (int i = 0; i < count; i++) {
             index += in.readSmallULeb128();
@@ -1572,7 +1627,8 @@ public final class DexReader implements DexReaderCache {
             RandomInput in, int count, IntSupplier hiddenapi,
             IntMap<IndexedSet<Annotation>> method_annotations,
             IntMap<List<IndexedSet<Annotation>>> parameter_annotations) {
-        List<MethodDef> out = new ArrayList<>(count);
+        checkEntries(in, count, 3, "encoded methods");
+        List<MethodDef> out = new ArrayList<>(initialCapacity(count));
         int index = 0;
         for (int i = 0; i < count; i++) {
             index += in.readSmallULeb128();
@@ -1591,9 +1647,9 @@ public final class DexReader implements DexReaderCache {
             int code_off = in.readSmallULeb128();
             var code = code_off == NO_OFFSET ? null :
                     (!options.hasMethodBodies() ?
-                            CodeItem.EMPTY : getCodeItem(code_off));
+                            CodeItem.placeholder(id, access_flags) : getCodeItem(code_off));
             DebugInfo debug_info;
-            if (code == null || !options.hasDebugInfo()) {
+            if (code == null || !options.hasMethodBodies() || !options.hasDebugInfo()) {
                 debug_info = null;
             } else if (isCompact()) {
                 int debug_info_off = getDebugInfoOffset(index);
@@ -1738,8 +1794,9 @@ public final class DexReader implements DexReaderCache {
             if (flags_offset == NO_OFFSET) {
                 return zero;
             }
-            in = dataAt(offset + flags_offset);
-            return in::readULeb128;
+            var values = dataAt(offset + flags_offset);
+            int api = options.getTargetApi();
+            return () -> LegacyHiddenApiFlags.decodeSection(api, values.readULeb128());
         };
     }
 

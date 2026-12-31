@@ -12,14 +12,12 @@ import java.util.StringJoiner;
         implements IndexedSet<E> permits ArrayIndexedSet, ReversedSetView, MapSetView {
     private transient int hash = HashUtils.NO_HASH;
 
-    // view support: the concrete container's frozen state
     abstract boolean isFrozen();
 
     abstract E elementAt(int index);
 
     @Override
     public boolean contains(E element) {
-        Objects.requireNonNull(element);
         return indexOf(element) >= 0;
     }
 
@@ -45,12 +43,14 @@ import java.util.StringJoiner;
 
     @Override
     public final int hashCode() {
-        int h = hash;
-        if (h == HashUtils.NO_HASH) {
-            h = HashUtils.replaceZero(computeHashCode());
+        if (hash != HashUtils.NO_HASH) {
+            return hash;
         }
-        if (isFrozen()) hash = h;
-        return h;
+        int result = HashUtils.replaceZero(computeHashCode());
+        if (isFrozen()) {
+            hash = result;
+        }
+        return result;
     }
 
     private int computeHashCode() {

@@ -73,7 +73,7 @@ public final class MethodHandleId implements Comparable<MethodHandleId> {
 
     private int computeHashCode() {
         int h = 1;
-        h = 31 * h + Objects.hashCode(getHandleType());
+        h = 31 * h + getHandleType().value();
         h = 31 * h + Objects.hashCode(getMember());
         return h;
     }

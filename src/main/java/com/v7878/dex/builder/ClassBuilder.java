@@ -150,8 +150,9 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder setInterfaces(Iterable<TypeId> interfaces) {
+        var copy = Converter.toList(interfaces);
         this.interfaces.clear();
-        CollectionUtils.addAll(this.interfaces, interfaces);
+        this.interfaces.addAll(copy);
         return this;
     }
 
@@ -166,7 +167,7 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder withInterfaces(Iterable<TypeId> interfaces) {
-        CollectionUtils.addAll(this.interfaces, interfaces);
+        this.interfaces.addAll(Converter.toList(interfaces));
         return this;
     }
 
@@ -196,7 +197,10 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder setAnnotations(Iterable<Annotation> annotations) {
-        this.annotations.clear();
+        if (!this.annotations.isEmpty()) {
+            annotations = Converter.toList(annotations);
+            this.annotations.clear();
+        }
         this.annotations.addAll(annotations);
         return this;
     }
@@ -242,7 +246,10 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder setFields(Iterable<FieldDef> fields) {
-        this.fields.clear();
+        if (!this.fields.isEmpty()) {
+            fields = Converter.toList(fields);
+            this.fields.clear();
+        }
         this.fields.addAll(fields);
         return this;
     }
@@ -324,7 +331,10 @@ public final class ClassBuilder {
      * {@code null} is treated as an empty collection.
      */
     public ClassBuilder setMethods(Iterable<MethodDef> methods) {
-        this.methods.clear();
+        if (!this.methods.isEmpty()) {
+            methods = Converter.toList(methods);
+            this.methods.clear();
+        }
         this.methods.addAll(methods);
         return this;
     }

@@ -43,7 +43,9 @@ public class DebugInfoMerger {
                 out[index++] = AdvancePC.of(position - pc);
                 pc = position;
             }
-            out[index++] = item.item();
+            var raw = item.item();
+            assert !(raw instanceof AdvancePC);
+            out[index++] = raw;
         }
         return Converter.asList(out);
     }

@@ -9,8 +9,11 @@ import static com.v7878.dex.DexConstants.ACC_STRICTFP;
 import static com.v7878.dex.DexConstants.ACC_SYNCHRONIZED;
 import static com.v7878.dex.DexConstants.ACC_VISIBILITY_MASK;
 import static com.v7878.dex.DexConstants.ACC_VOLATILE;
+import static com.v7878.dex.DexConstants.HIDDENAPI_FLAG_CORE_PLATFORM_API;
+import static com.v7878.dex.DexConstants.HIDDENAPI_FLAG_MAX_TARGET_S;
+import static com.v7878.dex.DexConstants.HIDDENAPI_FLAG_TEST_API;
+import static com.v7878.dex.DexConstants.HIDDENAPI_LIST_MASK;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
-import static com.v7878.dex.util.MathUtils.isPowerOfTwo;
 
 import com.v7878.collections.IndexedSet;
 import com.v7878.dex.AccessFlag;
@@ -32,11 +35,12 @@ public class Preconditions {
     }
 
     public static int getArrayPayloadUnitCount(int element_width, int element_count) {
-        return (element_count * element_width + 1) / 2 + 4;
+        long bytes = (long) element_count * element_width;
+        return Math.toIntExact((bytes + 1) / 2 + 4);
     }
 
-    private static boolean checkVisibilityFlags(int access_flags) {
-        return isPowerOfTwo(access_flags & ACC_VISIBILITY_MASK);
+    public static boolean hasValidVisibility(int access_flags) {
+        return Integer.bitCount(access_flags & ACC_VISIBILITY_MASK) <= 1;
     }
 
     public static int checkInnerClassAccessFlags(int access_flags) {
@@ -46,7 +50,7 @@ public class Preconditions {
                             access_flags, AccessFlag.formatAccessFlagsForInnerClass(access_flags))
             );
         }
-        if (!checkVisibilityFlags(access_flags)) {
+        if (!hasValidVisibility(access_flags)) {
             throw new IllegalArgumentException(
                     String.format("Inner class may have only one of public/protected/private: 0x%08X(%s)",
                             access_flags, AccessFlag.formatAccessFlagsForInnerClass(access_flags))
@@ -78,7 +82,7 @@ public class Preconditions {
                             access_flags, AccessFlag.formatAccessFlagsForMethod(access_flags))
             );
         }
-        if (!checkVisibilityFlags(access_flags)) {
+        if (!hasValidVisibility(access_flags)) {
             throw new IllegalArgumentException(
                     String.format("Method may have only one of public/protected/private: 0x%08X(%s)",
                             access_flags, AccessFlag.formatAccessFlagsForMethod(access_flags))
@@ -97,7 +101,7 @@ public class Preconditions {
         return access_flags;
     }
 
-    public static int checkParamaterAccessFlags(int access_flags) {
+    public static int checkParameterAccessFlags(int access_flags) {
         if (!AccessFlag.isValidForParameter(access_flags)) {
             throw new IllegalArgumentException(
                     String.format("Bad parameter access flags: 0x%08X(%s)",
@@ -114,7 +118,7 @@ public class Preconditions {
                             access_flags, AccessFlag.formatAccessFlagsForField(access_flags))
             );
         }
-        if (!checkVisibilityFlags(access_flags)) {
+        if (!hasValidVisibility(access_flags)) {
             throw new IllegalArgumentException(
                     String.format("Field may have only one of public/protected/private: 0x%08X(%s)",
                             access_flags, AccessFlag.formatAccessFlagsForField(access_flags))
@@ -130,11 +134,12 @@ public class Preconditions {
         return access_flags;
     }
 
-    /**
-     * Placeholder: hiddenapi bits are version-dependent and stored verbatim.
-     */
     public static int checkHiddenApiFlags(int hiddenapi_flags) {
-        // TODO: check
+        if ((hiddenapi_flags & HIDDENAPI_LIST_MASK) > HIDDENAPI_FLAG_MAX_TARGET_S
+                || (hiddenapi_flags & ~(HIDDENAPI_LIST_MASK | HIDDENAPI_FLAG_CORE_PLATFORM_API
+                | HIDDENAPI_FLAG_TEST_API)) != 0) {
+            throw new IllegalArgumentException("Invalid hidden API flags: " + hiddenapi_flags);
+        }
         return hiddenapi_flags;
     }
 
@@ -377,47 +382,20 @@ public class Preconditions {
         return elements;
     }
 
-    // TODO: simplify
     public static <L extends Number> List<L> checkArrayPayloadElements(int elementWidth, List<L> elements) {
-        switch (elementWidth) {
-            case 1 -> {
-                for (Number element : elements) {
-                    if (!(element instanceof Byte)) {
-                        throw new IllegalArgumentException(
-                                String.format("Invalid array payload element type for width %d: %s. Must be byte",
-                                        elementWidth, element.getClass()));
-                    }
-                }
+        var expected = switch (elementWidth) {
+            case 1 -> Byte.class;
+            case 2 -> Short.class;
+            case 4 -> Integer.class;
+            case 8 -> Long.class;
+            default ->
+                    throw new IllegalArgumentException("Not a valid element width: " + elementWidth);
+        };
+        for (Number element : elements) {
+            if (element.getClass() != expected) {
+                throw new IllegalArgumentException("Invalid array payload element type for width "
+                        + elementWidth + ": " + element.getClass() + ". Expected " + expected.getSimpleName());
             }
-            case 2 -> {
-                for (Number element : elements) {
-                    if (!(element instanceof Short)) {
-                        throw new IllegalArgumentException(
-                                String.format("Invalid array payload element type for width %d: %s. Must be short",
-                                        elementWidth, element.getClass()));
-                    }
-                }
-            }
-            case 4 -> {
-                for (Number element : elements) {
-                    if (!(element instanceof Integer)) {
-                        throw new IllegalArgumentException(
-                                String.format("Invalid array payload element type for width %d: %s. Must be int",
-                                        elementWidth, element.getClass()));
-                    }
-                }
-            }
-            case 8 -> {
-                for (Number element : elements) {
-                    if (!(element instanceof Long)) {
-                        throw new IllegalArgumentException(
-                                String.format("Invalid array payload element type for width %d: %s. Must be long",
-                                        elementWidth, element.getClass()));
-                    }
-                }
-            }
-            default -> throw new IllegalArgumentException(
-                    String.format("Not a valid element width: %d", elementWidth));
         }
         return elements;
     }

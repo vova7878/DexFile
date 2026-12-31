@@ -22,6 +22,7 @@ public final class MethodId extends MemberId implements Comparable<MethodId> {
         this.name = Objects.requireNonNull(name);
         this.proto = Objects.requireNonNull(proto);
         checkDeclaringClass();
+        checkName(name);
     }
 
     public static MethodId of(TypeId declaring_class, String name, ProtoId proto) {

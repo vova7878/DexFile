@@ -84,11 +84,9 @@ import com.v7878.dex.util.TryBlocksMerger.TryItem;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -98,8 +96,8 @@ import java.util.function.Supplier;
  * <p>
  * Code is a linear sequence of instructions. A <i>position</i> is a point between
  * two adjacent instructions; a <i>label</i> is a named position that can be used as a
- * branch target. Positions returned by builder methods are valid labels too, so any
- * method accepting a label also accepts such a position.
+ * branch target. A position is a label only within its own builder. Resolving a
+ * position from another builder throws {@link IllegalArgumentException}.
  * <p>
  * New instructions are always inserted right after the <i>current</i> position,
  * pushing the code that follows them further; the current position moves forward
@@ -263,6 +261,10 @@ public final class CodeBuilder {
 
     // Each position is located between two nodes (semantic content, such as an instruction)
     private static class BuilderPosition {
+        private final Object owner;
+
+        // Only detached heads have a key. Keep it when the first node changes.
+        private Object blockKey;
         private int units, position;
         private BuilderPosition prev, next;
         // Each position contains a pointer to the node following it.
@@ -274,15 +276,12 @@ public final class CodeBuilder {
         // no units, is not part of the chain and only points to the position it names.
         private BuilderNode node;
 
-        public BuilderPosition() {
+        BuilderPosition(Object owner) {
+            this.owner = owner;
         }
 
         public boolean is_label() {
             return node == BuilderNode.PLACEHOLDER;
-        }
-
-        public boolean is_head() {
-            return prev == null && !is_label();
         }
 
         public boolean is_tail() {
@@ -362,7 +361,7 @@ public final class CodeBuilder {
     private static int checkRange(int value, int start, int length) {
         if (length < 0 || value < start || value >= start + length) {
             throw new IndexOutOfBoundsException(
-                    String.format("value %s out of range [%s, %<s + %s)",
+                    String.format("Value %s out of range [%s, %<s + %s)",
                             value, start, length));
         }
         return value;
@@ -372,13 +371,29 @@ public final class CodeBuilder {
     private final boolean has_this;
     private final List<BuilderTryItem> try_items;
     private final List<BuilderDebugItem> debug_items;
+    private final Object positionOwner = new Object();
     private final Map<Object, BuilderPosition> labels;
-    private final Set<BuilderPosition> heads;
+    private final Map<Object, BuilderPosition> heads;
+
+    private void addHead(BuilderPosition pos) {
+        pos.blockKey = new Object();
+        heads.put(pos.blockKey, pos);
+    }
+
+    private void replaceHead(BuilderPosition old, BuilderPosition replacement) {
+        if (old.blockKey != null) {
+            replacement.blockKey = old.blockKey;
+            old.blockKey = null;
+            heads.put(replacement.blockKey, replacement);
+        }
+    }
+
     // TODO: deferred generation
     private final BuilderPosition payloads;
     // Could be a label
     private BuilderPosition current;
 
+    private boolean finished;
     private boolean generate_lines;
     private int synthetic_line;
 
@@ -390,9 +405,9 @@ public final class CodeBuilder {
         this.try_items = new ArrayList<>();
         this.debug_items = new ArrayList<>();
         this.labels = new LinkedHashMap<>();
-        this.heads = new LinkedHashSet<>();
-        heads.add(this.current = new BuilderPosition());
-        this.payloads = new BuilderPosition();
+        this.heads = new LinkedHashMap<>();
+        addHead(this.current = new BuilderPosition(positionOwner));
+        this.payloads = new BuilderPosition(positionOwner);
         this.generate_lines = false;
         this.synthetic_line = 0;
     }
@@ -452,14 +467,21 @@ public final class CodeBuilder {
     /**
      * Builds the method implementation. Blocks that are not inserted explicitly
      * are appended at the end of the code in the order they appeared.
+     *
+     * @throws IllegalStateException if called more than once, even if the first call failed
      */
     public MethodImplementation finish() {
-        var root = new BuilderPosition();
+        if (finished) {
+            throw new IllegalStateException("Code builder already finished");
+        }
+        finished = true;
+        var root = new BuilderPosition(positionOwner);
         {
             var end = root;
-            for (var iter = heads.iterator(); iter.hasNext(); ) {
+            for (var iter = heads.values().iterator(); iter.hasNext(); ) {
                 var pos = iter.next();
                 iter.remove();
+                pos.blockKey = null;
                 end = attach(end, pos);
             }
             attach(end, payloads);
@@ -699,7 +721,7 @@ public final class CodeBuilder {
         }
 
         var c = current_();
-        var n = new BuilderPosition();
+        var n = new BuilderPosition(positionOwner);
 
         n.copy_node(c);
         BuilderPosition.link(n, c.next());
@@ -735,13 +757,18 @@ public final class CodeBuilder {
         if (format.isPayload()) {
             throw new AssertionError();
         }
+        add(format.getUnitCount(), factory, null);
+    }
 
-        int units = format.getUnitCount();
+    private void add(int units, IntFunction<Instruction> factory, Object anchor) {
         add(units, new BuilderNode() {
             BuilderPosition current;
 
             public void attach(BuilderPosition current) {
                 this.current = current;
+                if (anchor != null) {
+                    labels.put(anchor, current);
+                }
             }
 
             @Override
@@ -757,7 +784,7 @@ public final class CodeBuilder {
             @Override
             public int generate(Instruction[] out, int index) {
                 var instruction = factory.apply(current.position());
-                assert instruction.getOpcode().format() == format;
+                assert instruction.getUnitCount() == units;
                 out[index] = instruction;
                 return index + 1;
             }
@@ -796,6 +823,9 @@ public final class CodeBuilder {
     }
 
     private BuilderPosition positionOrNull(Object label) {
+        if (label instanceof BuilderPosition bp && bp.owner != positionOwner) {
+            throw new IllegalArgumentException("Position belongs to another builder");
+        }
         var pos = label instanceof BuilderPosition bp ? bp : labels.get(label);
         if (pos == null) {
             return null;
@@ -861,9 +891,7 @@ public final class CodeBuilder {
         }
 
         BuilderPosition.link(a.prev(), b);
-        if (a.is_head() && heads.remove(a)) {
-            heads.add(b);
-        }
+        replaceHead(a, b);
         a.label_to(b);
 
         return b_tail;
@@ -876,10 +904,12 @@ public final class CodeBuilder {
             throw new IllegalArgumentException(
                     "Attempt to attach '" + target + "' code block to itself");
         }
-        if (!heads.remove(pos)) {
+        if (pos.blockKey == null) {
             throw new IllegalArgumentException(
                     "Attempt to attach non-head block of code '" + target + "'");
         }
+        heads.remove(pos.blockKey);
+        pos.blockKey = null;
         var new_current = attach(cur, pos);
         if (move_to_target) new_current = pos;
         current = new_current;
@@ -938,13 +968,13 @@ public final class CodeBuilder {
             var right_head = pos;
             BuilderPosition.link(null, right_head);
 
-            var left_tail = new BuilderPosition();
+            var left_tail = new BuilderPosition(positionOwner);
             BuilderPosition.link(prev, left_tail);
 
-            heads.add(right_head);
+            addHead(right_head);
             return left_tail;
         } else {
-            var right_head = new BuilderPosition();
+            var right_head = new BuilderPosition(positionOwner);
             right_head.copy_node(pos);
             BuilderPosition.link(right_head, pos.next());
 
@@ -952,7 +982,7 @@ public final class CodeBuilder {
             BuilderPosition.link(left_tail, null);
             left_tail.node(null, 0);
 
-            heads.add(right_head);
+            addHead(right_head);
             return right_head;
         }
     }
@@ -1011,9 +1041,7 @@ public final class CodeBuilder {
                     "The next node doesn't exist");
         }
         BuilderPosition.link(pos.prev(), next);
-        if (pos.is_head() && heads.remove(pos)) {
-            heads.add(next);
-        }
+        replaceHead(pos, next);
         pos.label_to(next);
         return this;
     }
@@ -1042,9 +1070,7 @@ public final class CodeBuilder {
                     "The previous node doesn't exist");
         }
         BuilderPosition.link(prev.prev(), pos);
-        if (prev.is_head() && heads.remove(prev)) {
-            heads.add(pos);
-        }
+        replaceHead(prev, pos);
         prev.label_to(pos);
         return this;
     }
@@ -1114,8 +1140,8 @@ public final class CodeBuilder {
 
         var pos = positionOrNull(label);
         if (pos == null) {
-            pos = new BuilderPosition();
-            heads.add(pos);
+            pos = new BuilderPosition(positionOwner);
+            addHead(pos);
             labels.put(label, pos);
         }
 
@@ -2581,21 +2607,26 @@ public final class CodeBuilder {
         //  Can nothing be generated?
         boolean packed = table.lastKey() - table.firstKey() == table.size() - 1;
 
-        var current = current_label();
-        var payload = new_label();
-
         var op1 = packed ? PACKED_SWITCH : SPARSE_SWITCH;
         var op2 = packed ? PACKED_SWITCH_PAYLOAD : SPARSE_SWITCH_PAYLOAD;
+        return addSwitch(reg_to_test, table, op1, op2);
+    }
+
+    private CodeBuilder addSwitch(int reg, IntMap<?> table, Opcode op, Opcode payloadOp) {
+        // A user label stays before prepended code; the payload base follows the switch.
+        var anchor = new_label();
+        label(anchor);
+        var payload = new_label();
 
         append_position(payloads);
 
         odd_spacer();
         label(payload);
-        switch_payload(op2, current, table);
+        switch_payload_internal(payloadOp, anchor, table);
 
-        append_position(current);
-
-        f31t(op1, reg_to_test, payload);
+        append_position(anchor);
+        add(op.getUnitCount(), position -> InstructionN1t.of(
+                op, reg, branchOffset(position, payload)), anchor);
 
         return this;
     }
@@ -2886,6 +2917,10 @@ public final class CodeBuilder {
      * @param label       s32 label
      */
     public CodeBuilder if_testz(Test test, int reg_to_test, Object label) {
+        return if_testz(test, reg_to_test, label, GOTO_32);
+    }
+
+    private CodeBuilder if_testz(Test test, int reg_to_test, Object label, Opcode longGoto) {
         Objects.requireNonNull(test);
         check_reg_or_pair(reg_to_test, false);
         add(0, new BuilderNode() {
@@ -2912,7 +2947,7 @@ public final class CodeBuilder {
                     return units + GOTO.getUnitCount();
                 }
                 if (!swidth(diff, 16)) {
-                    return units + GOTO_32.getUnitCount();
+                    return units + longGoto.getUnitCount();
                 }
                 return units;
             }
@@ -2946,8 +2981,8 @@ public final class CodeBuilder {
                 }
                 if (!swidth(diff, 16)) {
                     out[index++] = InstructionN1t.of(test.inverse().testz(),
-                            reg_to_test, Format21t.getUnitCount() + GOTO_32.getUnitCount());
-                    out[index++] = InstructionN0t.of(GOTO_32, diff - Format21t.getUnitCount());
+                            reg_to_test, Format21t.getUnitCount() + longGoto.getUnitCount());
+                    out[index++] = InstructionN0t.of(longGoto, diff - Format21t.getUnitCount());
                     return index;
                 }
                 out[index] = InstructionN1t.of(test.testz(), reg_to_test, diff);
@@ -3334,14 +3369,16 @@ public final class CodeBuilder {
                                     char src_shorty, int src_reg_or_pair) {
         return switch (dst_shorty) {
             case 'Z' -> switch (src_shorty) {
-                case 'Z' -> nop();
-                case 'B', 'S', 'C', 'I', 'F', 'J', 'D' ->
+                case 'Z' -> move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
+                case 'B', 'S', 'C', 'I' ->
+                        binop_lit(BinOp.AND_INT, dst_reg_or_pair, src_reg_or_pair, 0x1);
+                case 'F', 'J', 'D' ->
                         cast_numeric('I', dst_reg_or_pair, src_shorty, src_reg_or_pair)
                                 .binop_lit(BinOp.AND_INT, dst_reg_or_pair, dst_reg_or_pair, 0x1);
-                default -> throw invalidShorty(dst_shorty);
+                default -> throw invalidShorty(src_shorty);
             };
             case 'B' -> switch (src_shorty) {
-                case 'Z', 'B' -> nop();
+                case 'Z', 'B' -> move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
                 case 'S', 'C', 'I' -> unop(UnOp.INT_TO_BYTE, dst_reg_or_pair, src_reg_or_pair);
                 case 'F' -> unop(UnOp.FLOAT_TO_INT, dst_reg_or_pair, src_reg_or_pair)
                         .unop(UnOp.INT_TO_BYTE, dst_reg_or_pair, dst_reg_or_pair);
@@ -3349,10 +3386,10 @@ public final class CodeBuilder {
                         .unop(UnOp.INT_TO_BYTE, dst_reg_or_pair, dst_reg_or_pair);
                 case 'D' -> unop(UnOp.DOUBLE_TO_INT, dst_reg_or_pair, src_reg_or_pair)
                         .unop(UnOp.INT_TO_BYTE, dst_reg_or_pair, dst_reg_or_pair);
-                default -> throw invalidShorty(dst_shorty);
+                default -> throw invalidShorty(src_shorty);
             };
             case 'S' -> switch (src_shorty) {
-                case 'Z', 'B', 'S' -> nop();
+                case 'Z', 'B', 'S' -> move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
                 case 'C', 'I' -> unop(UnOp.INT_TO_SHORT, dst_reg_or_pair, src_reg_or_pair);
                 case 'F' -> unop(UnOp.FLOAT_TO_INT, dst_reg_or_pair, src_reg_or_pair)
                         .unop(UnOp.INT_TO_SHORT, dst_reg_or_pair, dst_reg_or_pair);
@@ -3360,10 +3397,10 @@ public final class CodeBuilder {
                         .unop(UnOp.INT_TO_SHORT, dst_reg_or_pair, dst_reg_or_pair);
                 case 'D' -> unop(UnOp.DOUBLE_TO_INT, dst_reg_or_pair, src_reg_or_pair)
                         .unop(UnOp.INT_TO_SHORT, dst_reg_or_pair, dst_reg_or_pair);
-                default -> throw invalidShorty(dst_shorty);
+                default -> throw invalidShorty(src_shorty);
             };
             case 'C' -> switch (src_shorty) {
-                case 'Z', 'C' -> nop();
+                case 'Z', 'C' -> move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
                 case 'B', 'S', 'I' -> unop(UnOp.INT_TO_CHAR, dst_reg_or_pair, src_reg_or_pair);
                 case 'F' -> unop(UnOp.FLOAT_TO_INT, dst_reg_or_pair, src_reg_or_pair)
                         .unop(UnOp.INT_TO_CHAR, dst_reg_or_pair, dst_reg_or_pair);
@@ -3371,38 +3408,39 @@ public final class CodeBuilder {
                         .unop(UnOp.INT_TO_CHAR, dst_reg_or_pair, dst_reg_or_pair);
                 case 'D' -> unop(UnOp.DOUBLE_TO_INT, dst_reg_or_pair, src_reg_or_pair)
                         .unop(UnOp.INT_TO_CHAR, dst_reg_or_pair, dst_reg_or_pair);
-                default -> throw invalidShorty(dst_shorty);
+                default -> throw invalidShorty(src_shorty);
             };
             case 'I' -> switch (src_shorty) {
-                case 'Z', 'B', 'S', 'C', 'I' -> nop();
+                case 'Z', 'B', 'S', 'C', 'I' ->
+                        move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
                 case 'F' -> unop(UnOp.FLOAT_TO_INT, dst_reg_or_pair, src_reg_or_pair);
                 case 'J' -> unop(UnOp.LONG_TO_INT, dst_reg_or_pair, src_reg_or_pair);
                 case 'D' -> unop(UnOp.DOUBLE_TO_INT, dst_reg_or_pair, src_reg_or_pair);
-                default -> throw invalidShorty(dst_shorty);
+                default -> throw invalidShorty(src_shorty);
             };
             case 'F' -> switch (src_shorty) {
                 case 'Z', 'B', 'S', 'C', 'I' ->
                         unop(UnOp.INT_TO_FLOAT, dst_reg_or_pair, src_reg_or_pair);
-                case 'F' -> nop();
+                case 'F' -> move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
                 case 'J' -> unop(UnOp.LONG_TO_FLOAT, dst_reg_or_pair, src_reg_or_pair);
                 case 'D' -> unop(UnOp.DOUBLE_TO_FLOAT, dst_reg_or_pair, src_reg_or_pair);
-                default -> throw invalidShorty(dst_shorty);
+                default -> throw invalidShorty(src_shorty);
             };
             case 'J' -> switch (src_shorty) {
                 case 'Z', 'B', 'S', 'C', 'I' ->
                         unop(UnOp.INT_TO_LONG, dst_reg_or_pair, src_reg_or_pair);
                 case 'F' -> unop(UnOp.FLOAT_TO_LONG, dst_reg_or_pair, src_reg_or_pair);
-                case 'J' -> nop();
+                case 'J' -> move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
                 case 'D' -> unop(UnOp.DOUBLE_TO_LONG, dst_reg_or_pair, src_reg_or_pair);
-                default -> throw invalidShorty(dst_shorty);
+                default -> throw invalidShorty(src_shorty);
             };
             case 'D' -> switch (src_shorty) {
                 case 'Z', 'B', 'S', 'C', 'I' ->
                         unop(UnOp.INT_TO_DOUBLE, dst_reg_or_pair, src_reg_or_pair);
                 case 'F' -> unop(UnOp.FLOAT_TO_DOUBLE, dst_reg_or_pair, src_reg_or_pair);
                 case 'J' -> unop(UnOp.LONG_TO_DOUBLE, dst_reg_or_pair, src_reg_or_pair);
-                case 'D' -> nop();
-                default -> throw invalidShorty(dst_shorty);
+                case 'D' -> move_shorty(dst_shorty, dst_reg_or_pair, src_reg_or_pair);
+                default -> throw invalidShorty(src_shorty);
             };
             default -> throw invalidShorty(dst_shorty);
         };
@@ -3663,6 +3701,8 @@ public final class CodeBuilder {
      * @param dst_reg_or_pair u8
      * @param src_reg_or_pair u8
      * @param value           s32
+     * @throws IllegalArgumentException if loading the literal into the destination
+     *                                  would overwrite any part of the source
      */
     public CodeBuilder binop_lit(BinOp op, int dst_reg_or_pair, int src_reg_or_pair, int value) {
         if (op.isSrc2Wide()) {
@@ -3732,11 +3772,11 @@ public final class CodeBuilder {
                 && swidth(value, 16)) {
             return raw_binop_lit16(op, dst_reg_or_pair, src_reg_or_pair, value);
         }
-        if (src_reg_or_pair == dst_reg_or_pair) {
-            throw new IllegalArgumentException("src and dst regs must be different");
+        if (dst_reg_or_pair == src_reg_or_pair
+                || (op.isDstAndSrc1Wide() && dst_reg_or_pair == src_reg_or_pair + 1)) {
+            throw new IllegalArgumentException("Literal would overwrite the source register");
         }
-        int final_value = value;
-        return const_(dst_reg_or_pair, final_value)
+        return const_(dst_reg_or_pair, value)
                 .binop(op, dst_reg_or_pair, src_reg_or_pair, dst_reg_or_pair);
     }
 
@@ -3744,6 +3784,8 @@ public final class CodeBuilder {
      * @param dst_reg_pair u8
      * @param src_reg_pair u8
      * @param value        s64
+     * @throws IllegalArgumentException if loading the literal into the destination
+     *                                  would overwrite any part of the source
      */
     public CodeBuilder binop_lit_wide(BinOp op, int dst_reg_pair, int src_reg_pair, long value) {
         if (!op.isDstAndSrc1Wide()) {
@@ -3789,8 +3831,8 @@ public final class CodeBuilder {
                 }
             }
         }
-        if (src_reg_pair == dst_reg_pair) {
-            throw new IllegalArgumentException("src and dst regs must be different");
+        if (Math.abs((long) dst_reg_pair - src_reg_pair) < 2) {
+            throw new IllegalArgumentException("Wide literal would overwrite the source pair");
         }
         return const_wide(dst_reg_pair, value)
                 .binop(op, dst_reg_pair, src_reg_pair, dst_reg_pair);
@@ -3964,26 +4006,84 @@ public final class CodeBuilder {
                 return nop();
             }
             if (table.size() == 1 && table.firstKey() == 0) {
-                return if_testz(Test.EQ, reg_to_test, table.firstValue());
+                return if_testz(Test.EQ, reg_to_test, table.firstValue(), M_GOTO_24);
             }
 
             boolean packed = table.lastKey() - table.firstKey() == table.size() - 1;
 
-            var current = current_label();
-            var payload = new_label();
-
             var op1 = packed ? M_PACKED_SWITCH : M_SPARSE_SWITCH;
             var op2 = packed ? M_PACKED_SWITCH_PAYLOAD : M_SPARSE_SWITCH_PAYLOAD;
+            var anchor = new_label();
+            label(anchor);
+            var payload = new_label();
+            int dataUnits = Preconditions.getSwitchPayloadUnitCount(op2, table.size());
 
-            append_position(payloads);
+            // The dispatch site always occupies two units. If a signed short overflows,
+            // move the switch next to its data and jump back for the default case.
+            class LegacyPayload implements BuilderNode {
+                private boolean relocated;
+                private final Map<BuilderPosition, Integer> jumps = new LinkedHashMap<>();
 
-            odd_spacer();
-            label(payload);
-            switch_payload(op2, current, table);
+                private int prefixUnits() {
+                    return op1.getUnitCount() + (1 + jumps.size()) * M_GOTO_24.getUnitCount();
+                }
 
-            append_position(current);
+                @Override
+                public int units() {
+                    int site = unit(anchor);
+                    int data = unit(payload);
+                    if (!swidth(data - site, 16)) relocated = true;
+                    for (var entry : table) {
+                        var target = position(entry.value());
+                        if (!swidth(target.position() - site, 16)) relocated = true;
+                    }
+                    if (!relocated) return dataUnits;
+                    for (var entry : table) {
+                        var target = position(entry.value());
+                        if (!swidth(target.position() - data, 16)) {
+                            jumps.putIfAbsent(target, prefixUnits());
+                        }
+                    }
+                    return prefixUnits() + dataUnits;
+                }
 
-            return f21t(op1, reg_to_test, payload);
+                @Override
+                public int count() {
+                    return relocated ? 3 + jumps.size() : 1;
+                }
+
+                @Override
+                public int generate(Instruction[] out, int index) {
+                    int base = unit(anchor);
+                    if (relocated) {
+                        int next = base + op1.getUnitCount();
+                        base = unit(payload);
+                        out[index++] = InstructionN1t.of(op1, reg_to_test, prefixUnits());
+                        out[index++] = InstructionN0t.of(M_GOTO_24, next - base - op1.getUnitCount());
+                        for (var jump : jumps.entrySet()) {
+                            out[index++] = InstructionN0t.of(M_GOTO_24,
+                                    jump.getKey().position() - base - jump.getValue());
+                        }
+                    }
+                    var elements = new ArrayIndexedSet<SwitchElement>(table.size());
+                    for (var entry : table) {
+                        var target = position(entry.value());
+                        int offset = jumps.getOrDefault(target, target.position() - base);
+                        elements.append(SwitchElement.of(entry.key(), offset));
+                    }
+                    out[index++] = SwitchPayload.raw(op2, elements);
+                    return index;
+                }
+            }
+
+            var data = new LegacyPayload();
+            append_position(payloads).odd_spacer().label(payload);
+            add(dataUnits, data);
+            append_position(anchor);
+            add(op1.getUnitCount(), site -> data.relocated
+                    ? InstructionN0t.of(M_GOTO_24, branchOffset(site, payload))
+                    : InstructionN1t.of(op1, reg_to_test, branchOffset(site, payload)), anchor);
+            return CodeBuilder.this;
         }
 
         /**

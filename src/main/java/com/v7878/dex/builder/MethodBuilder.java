@@ -251,7 +251,10 @@ public final class MethodBuilder {
      * {@code null} is treated as an empty collection.
      */
     public MethodBuilder setAnnotations(Iterable<Annotation> annotations) {
-        this.annotations.clear();
+        if (!this.annotations.isEmpty()) {
+            annotations = Converter.toList(annotations);
+            this.annotations.clear();
+        }
         this.annotations.addAll(annotations);
         return this;
     }

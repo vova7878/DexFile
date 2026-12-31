@@ -126,7 +126,7 @@ public final class Annotation implements CommonAnnotation, Comparable<Annotation
         }
         access_flags = access_flags.clone();
         for (var flags : access_flags) {
-            Preconditions.checkParamaterAccessFlags(flags);
+            Preconditions.checkParameterAccessFlags(flags);
         }
         return Annotation.of(AnnotationVisibility.SYSTEM, METHOD_PARAMETERS,
                 AnnotationElement.of("names", EncodedValue.ofValue(names)),
@@ -195,7 +195,7 @@ public final class Annotation implements CommonAnnotation, Comparable<Annotation
 
     private int computeHashCode() {
         int h = 1;
-        h = 31 * h + Objects.hashCode(getVisibility());
+        h = 31 * h + getVisibility().value();
         h = 31 * h + Objects.hashCode(getType());
         h = 31 * h + Objects.hashCode(getElements());
         return h;

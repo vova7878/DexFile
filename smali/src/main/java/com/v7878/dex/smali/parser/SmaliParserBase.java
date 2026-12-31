@@ -170,12 +170,7 @@ public abstract class SmaliParserBase extends Parser {
     }
 
     public boolean isRestrictionFlag() {
-        return matchText(token -> switch (token) {
-            case "whitelist", "greylist", "blacklist", "greylist-max-o",
-                 "greylist-max-p", "greylist-max-q", "greylist-max-r",
-                 "greylist-max-s", "core-platform-api", "test-api" -> true;
-            default -> false;
-        });
+        return matchText(token -> HiddenApiFlags.valueOfName(token) >= 0);
     }
 
     public boolean isMethodHandleTypeField() {
@@ -279,7 +274,7 @@ public abstract class SmaliParserBase extends Parser {
                 anno = IndexedSet.empty();
             }
 
-            result.add(Parameter.raw(type, name, anno));
+            result.add(Parameter.raw(type, name, anno.freeze()));
             currentReg += type.getRegisterCount();
         }
 

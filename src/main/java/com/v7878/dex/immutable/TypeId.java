@@ -305,6 +305,7 @@ public final class TypeId implements Comparable<TypeId> {
 
     public TypeId basic() {
         return switch (this.getShorty()) {
+            case 'V' -> TypeId.V;
             case 'Z', 'B', 'S', 'C', 'I' -> TypeId.I;
             case 'F' -> TypeId.F;
             case 'J' -> TypeId.J;

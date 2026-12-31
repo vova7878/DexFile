@@ -106,7 +106,13 @@ public enum AccessFlag {
         this.validForField = validForField;
     }
 
+    /**
+     * Returns the bitwise OR of the flags, or zero for a null or empty array.
+     *
+     * @throws NullPointerException if an element is null
+     */
     public static int combine(AccessFlag... flags) {
+        if (flags == null) return 0;
         int value = 0;
         for (var flag : flags) {
             value |= flag.value;

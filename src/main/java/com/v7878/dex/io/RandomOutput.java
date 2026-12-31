@@ -1,6 +1,5 @@
 package com.v7878.dex.io;
 
-import static com.v7878.dex.util.MathUtils.isPowerOfTwo;
 import static com.v7878.dex.util.MathUtils.roundUp;
 
 import java.util.Objects;
@@ -109,12 +108,12 @@ public interface RandomOutput extends RandomAccess {
     }
 
     /**
-     * Copies length bytes from in.
+     * Copies length bytes from in, advancing both positions.
+     *
+     * @throws IndexOutOfBoundsException if length is negative or exceeds the available bytes
      */
     default void readFrom(RandomInput in, int length) {
-        for (int i = 0; i < length; i++) {
-            writeByte(in.readByte());
-        }
+        in.writeTo(this, length);
     }
 
     /**
@@ -126,9 +125,10 @@ public interface RandomOutput extends RandomAccess {
 
     /**
      * Writes zero bytes up to the next multiple of alignment.
+     *
+     * @throws IllegalArgumentException if alignment is not a positive power of two
      */
     default void fillZerosToAlignment(int alignment) {
-        assert isPowerOfTwo(alignment);
         int old_position = position();
         int new_position = roundUp(old_position, alignment);
         for (long i = 0; i < new_position - old_position; i++) {

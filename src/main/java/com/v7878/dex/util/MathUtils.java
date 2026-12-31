@@ -2,22 +2,28 @@ package com.v7878.dex.util;
 
 public class MathUtils {
     public static boolean isPowerOfTwo(int value) {
-        return (value & (value - 1)) == 0;
+        return value > 0 && (value & (value - 1)) == 0;
+    }
+
+    private static void checkAlignment(int alignment) {
+        if (!isPowerOfTwo(alignment)) {
+            throw new IllegalArgumentException("Alignment must be a positive power of two: " + alignment);
+        }
     }
 
     public static boolean isAligned(int value, int alignment) {
-        assert isPowerOfTwo(alignment);
+        checkAlignment(alignment);
         return (value & (alignment - 1)) == 0;
     }
 
     public static int roundDown(int x, int alignment) {
-        assert isPowerOfTwo(alignment);
+        checkAlignment(alignment);
         return x & -alignment;
     }
 
     public static int roundUp(int x, int alignment) {
-        assert isPowerOfTwo(alignment);
-        return roundDown(Math.addExact(x, alignment - 1), alignment);
+        checkAlignment(alignment);
+        return Math.addExact(x, alignment - 1) & -alignment;
     }
 
     public static boolean swidth(int value, int width) {

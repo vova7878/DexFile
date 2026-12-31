@@ -28,22 +28,7 @@ public class CollectionUtils {
 
     public static <T extends Comparable<? super T>> int compareLexicographically(
             Iterable<? extends T> left, Iterable<? extends T> right) {
-        if (left instanceof List<? extends T> first
-                && right instanceof List<? extends T> second) {
-            int min = Math.min(first.size(), second.size());
-            for (int i = 0; i < min; i++) {
-                int out = compareNonNull(first.get(i), second.get(i));
-                if (out != 0) return out;
-            }
-            return Integer.compare(first.size(), second.size());
-        }
-        var i1 = left.iterator();
-        var i2 = right.iterator();
-        while (i1.hasNext() && i2.hasNext()) {
-            int out = compareNonNull(i1.next(), i2.next());
-            if (out != 0) return out;
-        }
-        return Boolean.compare(i1.hasNext(), i2.hasNext());
+        return compareLexicographically(Comparator.naturalOrder(), left, right);
     }
 
     public static <T> int compareLexicographically(
@@ -146,32 +131,13 @@ public class CollectionUtils {
 
     public static <A extends Comparable<? super V>, V> int
     binarySearch(A[] a, V key) {
-        return binarySearch0(a, 0, a.length, key);
+        return binarySearch0(a, 0, a.length, key, Comparable::compareTo);
     }
 
     public static <A extends Comparable<? super V>, V> int
     binarySearch(A[] a, int fromIndex, int toIndex, V key) {
         Objects.checkFromToIndex(fromIndex, toIndex, a.length);
-        return binarySearch0(a, fromIndex, toIndex, key);
-    }
-
-    private static <A extends Comparable<? super V>, V> int
-    binarySearch0(A[] a, int fromIndex, int toIndex, V key) {
-        int low = fromIndex;
-        int high = toIndex - 1;
-
-        while (low <= high) {
-            int mid = (low + high) >>> 1;
-            int cmp = a[mid].compareTo(key);
-
-            if (cmp < 0)
-                low = mid + 1;
-            else if (cmp > 0)
-                high = mid - 1;
-            else
-                return mid; // key found
-        }
-        return -(low + 1);  // key not found
+        return binarySearch0(a, fromIndex, toIndex, key, Comparable::compareTo);
     }
 
     public static <A, V> int binarySearch(A[] a, V key, ToIntBiFunction<? super A, ? super V> c) {

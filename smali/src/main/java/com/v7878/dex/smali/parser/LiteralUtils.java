@@ -56,7 +56,7 @@ public class LiteralUtils {
         return sb.toString();
     }
 
-    private static long parseSULong(String nm) {
+    private static long parseSULong(String nm, int bits) {
         int radix = 10;
         int index = 0;
         boolean negative = false;
@@ -87,40 +87,29 @@ public class LiteralUtils {
             throw new NumberFormatException("Sign character in wrong position");
 
         long result = Long.parseUnsignedLong(nm.substring(index), radix);
-        if (negative && Long.compareUnsigned(Long.MIN_VALUE, result) < 0)
-            throw new NumberFormatException(String.format(
-                    "String value %s exceeds range of long", nm));
+        long limit = negative ? 1L << (bits - 1) : -1L >>> (64 - bits);
+        if (Long.compareUnsigned(result, limit) > 0) {
+            throw new NumberFormatException("Value exceeds " + bits + " bits: " + nm);
+        }
         return negative ? -result : result;
     }
 
     public static int parseInt(String value) {
-        long l = parseSULong(value);
-        if (l < Integer.MIN_VALUE || l > 0xffffffffL)
-            throw new NumberFormatException(String.format(
-                    "String value %s exceeds range of 4-byte integer", value));
-        return (int) l;
+        return (int) parseSULong(value, 32);
     }
 
     public static long parseLong(String value) {
-        return parseSULong(value.substring(0, value.length() - 1));
+        return parseSULong(value.substring(0, value.length() - 1), 64);
     }
 
     public static short parseShort(String value) {
         value = value.substring(0, value.length() - 1);
-        long l = parseSULong(value);
-        if (l < Short.MIN_VALUE || l > 0xffffL)
-            throw new NumberFormatException(String.format(
-                    "String value %s exceeds range of 2-byte integer", value));
-        return (short) l;
+        return (short) parseSULong(value, 16);
     }
 
     public static byte parseByte(String value) {
         value = value.substring(0, value.length() - 1);
-        long l = parseSULong(value);
-        if (l < Byte.MIN_VALUE || l > 0xffL)
-            throw new NumberFormatException(String.format(
-                    "String value %s exceeds range of 1-byte integer", value));
-        return (byte) l;
+        return (byte) parseSULong(value, 8);
     }
 
     private static final Pattern SPECIAL_FLOAT_REGEX = Pattern.compile(

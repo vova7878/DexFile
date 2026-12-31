@@ -1,15 +1,19 @@
 package com.v7878.dex.io;
 
 import static com.v7878.dex.util.MathUtils.isAligned;
-import static com.v7878.dex.util.MathUtils.isPowerOfTwo;
 import static com.v7878.dex.util.MathUtils.roundUp;
 
 import java.nio.ByteOrder;
 
+/**
+ * A byte cursor. Duplicates share data but have independent positions,
+ * marked starts and byte orders, initially copied from the original
+ * unless a different position is requested.
+ */
 public interface RandomAccess {
 
     /**
-     * Returns the byte order used by the multi-byte read and write methods.
+     * Returns the byte order used by the fixed-width multi-byte reads and writes.
      */
     ByteOrder getByteOrder();
 
@@ -18,7 +22,7 @@ public interface RandomAccess {
     }
 
     /**
-     * Sets the byte order used by the multi-byte read and write methods.
+     * Sets the byte order used by the fixed-width multi-byte reads and writes.
      */
     void setByteOrder(ByteOrder order);
 
@@ -58,17 +62,19 @@ public interface RandomAccess {
 
     /**
      * Moves the position up to the next multiple of alignment.
+     *
+     * @throws IllegalArgumentException if alignment is not a positive power of two
      */
     default void alignPosition(int alignment) {
-        assert isPowerOfTwo(alignment);
         position(roundUp(position(), alignment));
     }
 
     /**
      * Fails if the position is not a multiple of alignment.
+     *
+     * @throws IllegalArgumentException if alignment is not a positive power of two
      */
     default void requireAlignment(int alignment) {
-        assert isPowerOfTwo(alignment);
         int pos = position();
         if (!isAligned(pos, alignment)) {
             throw new IllegalStateException("Position " + pos + " not aligned by " + alignment);

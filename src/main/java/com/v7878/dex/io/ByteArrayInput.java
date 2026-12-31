@@ -3,6 +3,10 @@ package com.v7878.dex.io;
 import java.nio.ByteOrder;
 import java.util.Objects;
 
+/**
+ * A fixed-size, initially little-endian input over the supplied array.
+ * Changes to the array are visible to this input and its duplicates.
+ */
 public class ByteArrayInput implements RandomInput {
     private final byte[] array;
     private ByteOrder order;

@@ -20,6 +20,14 @@ import org.antlr.v4.runtime.misc.ParseCancellationException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+/**
+ * Parses and prints smali. Field and method restrictions encode one hidden API list
+ * (bits 0–3), {@code core-platform-api} (bit 4) and {@code test-api} (bit 5).
+ * Printing omits the default {@code whitelist} list.
+ * <p>
+ * Floating-point NaN literals carry neither a sign nor a payload. Printing and
+ * reparsing encoded float and double values canonicalizes NaNs.
+ */
 public class SmaliIO {
     private static <T> T parseRule(String smali, Function<SmaliParser, T> rule) {
         var lexer = new SmaliLexer(CharStreams.fromString(smali));
@@ -83,6 +91,16 @@ public class SmaliIO {
         return parseRule(smali, parser -> parser.full_field().field().value);
     }
 
+    /**
+     * Parses one method. A {@code .param} directive identifies the first word of an
+     * explicit parameter. For abstract and native methods use {@code pN} without
+     * a register directive. The receiver occupies {@code p0} in instance methods;
+     * {@code long} and {@code double} each occupy two words. Concrete methods
+     * require {@code .registers} or {@code .locals} before {@code .param} and
+     * also accept absolute {@code vN} registers. Repeated declarations for one
+     * parameter combine annotations and names. Conflicting names or repeated
+     * annotation types cause an {@link IllegalArgumentException}.
+     */
     public static MethodDef parseMethod(String smali) {
         return parseRule(smali, parser -> parser.full_method().method().value);
     }
@@ -139,7 +157,7 @@ public class SmaliIO {
     /**
      * Prints one method block with the default options; the result
      * re-parses with {@link #parseMethod(String)} to an equal method
-     * definition for models the library itself produces. Member references
+     * definition for representable models in canonical layout. Member references
      * always use the long form: a lone method has no enclosing class to
      * resolve a short reference against.
      */

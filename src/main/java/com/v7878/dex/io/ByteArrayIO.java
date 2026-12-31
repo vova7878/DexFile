@@ -36,7 +36,7 @@ class ModifiableArray {
 
     void ensureSize(int new_size) {
         if (new_size < 0) {
-            throw new IllegalArgumentException("negative size: " + new_size);
+            throw new IllegalArgumentException("Negative size: " + new_size);
         }
         if (new_size > data.length) {
             // Grow geometrically
@@ -58,10 +58,15 @@ class ModifiableArray {
             throw new IllegalArgumentException(
                     "Invalid truncate size: " + new_size);
         }
+        Arrays.fill(data, new_size, data_size, (byte) 0);
         data_size = new_size;
     }
 }
 
+/**
+ * A growable, initially little-endian buffer. Seeking or duplicating beyond
+ * the end extends the shared data with zeros. Reads never extend it.
+ */
 public class ByteArrayIO implements RandomIO {
     private static final int DEFAULT_SIZE = 4096; // 4 KiB
     private final ModifiableArray arr;
@@ -76,10 +81,16 @@ public class ByteArrayIO implements RandomIO {
         this.order = order;
     }
 
+    /**
+     * Starts at position zero with a copy of the supplied data.
+     */
     public ByteArrayIO(byte[] data) {
         this(new ModifiableArray(data), 0, 0, ByteOrder.LITTLE_ENDIAN);
     }
 
+    /**
+     * Creates an empty buffer with the given initial capacity in bytes.
+     */
     public ByteArrayIO(int size) {
         this(new ModifiableArray(size), 0, 0, ByteOrder.LITTLE_ENDIAN);
     }
@@ -105,24 +116,26 @@ public class ByteArrayIO implements RandomIO {
 
     @Override
     public byte readByte() {
-        int index = offset;
-        position(index + 1);
-        return arr.data()[start + index];
+        int index = Objects.checkIndex(start + offset, arr.size());
+        offset++;
+        return arr.data()[index];
     }
 
     /**
      * Returns the written data between the marked start and the current size.
      */
     public byte[] toByteArray() {
-        return arr.copyData(start);
+        return arr.copyData(Math.min(start, arr.size()));
     }
 
     /**
      * Discards the written data between the marked start and the current
      * size, keeping the capacity, and moves the position to zero.
+     * Duplicates retain their positions and marks, even beyond the new end.
+     * A view starting beyond the end has size zero.
      */
     public void reset() {
-        arr.truncate(start);
+        arr.truncate(Math.min(start, arr.size()));
         offset = 0;
     }
 
@@ -131,7 +144,7 @@ public class ByteArrayIO implements RandomIO {
      * at from, without copying.
      */
     public void updateDigest(MessageDigest md, int from, int length) {
-        md.update(arr.data(), start + from, length);
+        md.update(arr.data(), Objects.checkFromIndexSize(start + from, length, arr.size()), length);
     }
 
     /**
@@ -139,12 +152,17 @@ public class ByteArrayIO implements RandomIO {
      * at from, without copying.
      */
     public void updateDigest(Adler32 adler, int from, int length) {
-        adler.update(arr.data(), start + from, length);
+        adler.update(arr.data(), Objects.checkFromIndexSize(start + from, length, arr.size()), length);
     }
 
     @Override
     public int size() {
-        return arr.size() - start;
+        return Math.max(0, arr.size() - start);
+    }
+
+    @Override
+    public int available() {
+        return Math.max(0, arr.size() - (start + offset));
     }
 
     @Override

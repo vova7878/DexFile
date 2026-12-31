@@ -3,10 +3,8 @@ package com.v7878.dex.raw;
 import com.v7878.collections.IndexedSet;
 import com.v7878.dex.ReferenceType;
 import com.v7878.dex.immutable.Annotation;
-import com.v7878.dex.immutable.AnnotationElement;
 import com.v7878.dex.immutable.CallSiteId;
 import com.v7878.dex.immutable.ClassDef;
-import com.v7878.dex.immutable.CommonAnnotation;
 import com.v7878.dex.immutable.Dex;
 import com.v7878.dex.immutable.ExceptionHandler;
 import com.v7878.dex.immutable.FieldDef;
@@ -18,29 +16,16 @@ import com.v7878.dex.immutable.MethodImplementation;
 import com.v7878.dex.immutable.ProtoId;
 import com.v7878.dex.immutable.TryBlock;
 import com.v7878.dex.immutable.TypeId;
-import com.v7878.dex.immutable.bytecode.Instruction;
-import com.v7878.dex.immutable.bytecode.iface.DualReferenceInstruction;
-import com.v7878.dex.immutable.bytecode.iface.SingleReferenceInstruction;
 import com.v7878.dex.immutable.debug.DebugItem;
 import com.v7878.dex.immutable.debug.SetFile;
 import com.v7878.dex.immutable.debug.StartLocal;
-import com.v7878.dex.immutable.value.EncodedAnnotation;
-import com.v7878.dex.immutable.value.EncodedArray;
-import com.v7878.dex.immutable.value.EncodedEnum;
-import com.v7878.dex.immutable.value.EncodedField;
-import com.v7878.dex.immutable.value.EncodedMethod;
-import com.v7878.dex.immutable.value.EncodedMethodHandle;
-import com.v7878.dex.immutable.value.EncodedMethodType;
-import com.v7878.dex.immutable.value.EncodedString;
-import com.v7878.dex.immutable.value.EncodedType;
-import com.v7878.dex.immutable.value.EncodedValue;
 import com.v7878.dex.raw.SharedData.StringPosition;
 
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 
-public class StringCollector {
+public class StringCollector extends ReferenceCollector {
     public final LinkedHashSet<StringPosition> strings;
     private final SharedData shared_data;
     private final boolean debug;
@@ -91,7 +76,7 @@ public class StringCollector {
         fillMethodHandle(value.getMethodHandle());
         addString(value.getMethodName());
         fillProto(value.getMethodProto());
-        fillEncodedArray(EncodedArray.raw(value.getExtraArguments()));
+        fillValues(value.getExtraArguments());
     }
 
     public void fillClassDef(ClassDef value) {
@@ -149,6 +134,7 @@ public class StringCollector {
         }
     }
 
+    @Override
     public void collect(ReferenceType type, Object value) {
         Objects.requireNonNull(value);
         switch (type) {
@@ -160,15 +146,6 @@ public class StringCollector {
             case CALLSITE -> fillCallSite((CallSiteId) value);
             case METHOD_HANDLE -> fillMethodHandle((MethodHandleId) value);
             case RAW_INDEX -> { /* nop */ }
-        }
-    }
-
-    public void fillInstruction(Instruction value) {
-        if (value instanceof SingleReferenceInstruction ref1) {
-            collect(ref1.getReferenceType1(), ref1.getReference1());
-        }
-        if (value instanceof DualReferenceInstruction ref2) {
-            collect(ref2.getReferenceType2(), ref2.getReference2());
         }
     }
 
@@ -187,7 +164,7 @@ public class StringCollector {
         addString(value.getName());
         fillType(value.getType());
         var initial_value = value.getInitialValue();
-        if (initial_value != null) fillEncodedValue(value.getInitialValue());
+        if (initial_value != null) fillEncodedValue(initial_value);
         fillAnnotationSet(value.getAnnotations());
     }
 
@@ -223,34 +200,4 @@ public class StringCollector {
         fillAnnotationSet(value.getAnnotations());
     }
 
-    public void fillEncodedArray(EncodedArray value) {
-        var values = value.getValue();
-        for (int i = 0, n = values.size(); i < n; i++) {
-            fillEncodedValue(values.get(i));
-        }
-    }
-
-    public void fillAnnotationElement(AnnotationElement value) {
-        addString(value.getName());
-        fillEncodedValue(value.getValue());
-    }
-
-    public void fillCommonAnnotation(CommonAnnotation value) {
-        fillType(value.getType());
-        for (var element : value.getElements()) {
-            fillAnnotationElement(element);
-        }
-    }
-
-    public void fillEncodedValue(EncodedValue raw) {
-        if (raw instanceof EncodedString value) addString(value.getValue());
-        if (raw instanceof EncodedType value) fillType(value.getValue());
-        if (raw instanceof EncodedEnum value) fillField(value.getValue());
-        if (raw instanceof EncodedField value) fillField(value.getValue());
-        if (raw instanceof EncodedMethodType value) fillProto(value.getValue());
-        if (raw instanceof EncodedMethod value) fillMethod(value.getValue());
-        if (raw instanceof EncodedMethodHandle value) fillMethodHandle(value.getValue());
-        if (raw instanceof EncodedAnnotation value) fillCommonAnnotation(value);
-        if (raw instanceof EncodedArray value) fillEncodedArray(value);
-    }
 }

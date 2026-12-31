@@ -4,6 +4,9 @@ import static com.v7878.dex.DexConstants.ACC_OPTIMIZED;
 import static com.v7878.dex.DexConstants.ACC_VERIFIED;
 import static com.v7878.dex.DexOffsets.CHECKSUM_DATA_START_OFFSET;
 import static com.v7878.dex.DexOffsets.CHECKSUM_OFFSET;
+import static com.v7878.dex.DexOffsets.COMPACT_HEADER_SIZE;
+import static com.v7878.dex.DexOffsets.DATA_SIZE_OFFSET;
+import static com.v7878.dex.DexOffsets.DATA_START_OFFSET;
 import static com.v7878.dex.DexOffsets.SIGNATURE_DATA_START_OFFSET;
 import static com.v7878.dex.DexOffsets.SIGNATURE_OFFSET;
 
@@ -16,6 +19,7 @@ import com.v7878.dex.io.ByteArrayIO;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -231,8 +235,7 @@ public final class WriterUtils {
         return out;
     }
 
-    public static void writeChecksums(ByteArrayIO buffer, int header_offset,
-                                      int file_size) {
+    private static void writeSignature(ByteArrayIO buffer, int header_offset, int file_size) {
         Objects.requireNonNull(buffer);
         buffer.position(header_offset + SIGNATURE_OFFSET);
         MessageDigest md;
@@ -244,7 +247,33 @@ public final class WriterUtils {
         buffer.updateDigest(md, header_offset + SIGNATURE_DATA_START_OFFSET,
                 file_size - SIGNATURE_DATA_START_OFFSET);
         buffer.writeByteArray(md.digest());
+    }
 
+    static void writeCompactChecksums(ByteArrayIO buffer, int file_size, int data_off, int data_size) {
+        // The model has no source dex signature to copy into the compact header.
+        writeSignature(buffer, 0, file_size);
+
+        // ART CompactDexFile::CalculateChecksum excludes the data location and size.
+        buffer.position(0);
+        byte[] header = buffer.readByteArray(COMPACT_HEADER_SIZE);
+        Arrays.fill(header, CHECKSUM_OFFSET, CHECKSUM_OFFSET + Integer.BYTES, (byte) 0);
+        Arrays.fill(header, DATA_SIZE_OFFSET, DATA_START_OFFSET + Integer.BYTES, (byte) 0);
+        var adler = new Adler32();
+        adler.update(header);
+        int checksum = (int) adler.getValue();
+        adler.reset();
+        buffer.updateDigest(adler, COMPACT_HEADER_SIZE, file_size - COMPACT_HEADER_SIZE);
+        checksum = (checksum * 31) ^ (int) adler.getValue();
+        adler.reset();
+        buffer.updateDigest(adler, data_off, data_size);
+        checksum = (checksum * 31) ^ (int) adler.getValue();
+        buffer.position(CHECKSUM_OFFSET);
+        buffer.writeInt(checksum);
+    }
+
+    public static void writeChecksums(ByteArrayIO buffer, int header_offset,
+                                      int file_size) {
+        writeSignature(buffer, header_offset, file_size);
         buffer.position(header_offset + CHECKSUM_OFFSET);
         Adler32 adler = new Adler32();
         int adler_length = file_size - CHECKSUM_DATA_START_OFFSET;

@@ -518,14 +518,23 @@ access_list returns[int access_flags]
     ;
 
 restriction_spec returns[int value]
-    : {isRestrictionFlag()}? RAW_SIMPLE_NAME
-    // TODO: parse
-    { $value = 0; }
+    : {isRestrictionFlag()}? flag=RAW_SIMPLE_NAME
+    { $value = HiddenApiFlags.valueOfName($flag.text); }
     ;
 
 access_or_restriction_list returns[int access_flags, int restrictions]
+    @init{ boolean hasList = false; }
     : (access_spec { $access_flags |= $access_spec.value; }
-    | restriction_spec { $restrictions |= $restriction_spec.value; }
+    | restriction_spec {
+        int flag = $restriction_spec.value;
+        if (flag <= HIDDENAPI_LIST_MASK) {
+            if (hasList) {
+                throw new IllegalArgumentException("Multiple hidden API lists");
+            }
+            hasList = true;
+        }
+        $restrictions |= flag;
+    }
     )*
     ;
 
@@ -589,38 +598,34 @@ method returns[MethodDef value]
         // Add 'this' reg
         args += (access_flags & ACC_STATIC) == 0 ? 1 : 0;
     }
-    method_body[proto, args, annotations] {
+    method_body[proto, args, (access_flags & (ACC_ABSTRACT | ACC_NATIVE)) != 0, annotations] {
         impl = $method_body.value;
         parameters = $method_body.parameters;
     }
     END_METHOD_DIRECTIVE
     ;
 
-method_body[ProtoId proto, int args, IndexedSet<Annotation> method_annotations]
+method_body[ProtoId proto, int args, boolean bodiless, IndexedSet<Annotation> method_annotations]
     returns[
         MethodImplementation value,
         List<Parameter> parameters
     ]
     locals[IContext context]
     @init{
-        IntMap<String> parameter_names = null;
-        IntMap<IndexedSet<Annotation>> parameter_annotations = null;
+        var parameter_names = new IntMap<String>();
+        var parameter_annotations = new IntMap<IndexedSet<Annotation>>();
     }
     @after{
-        if ($context == null) {
-            $parameters = Parameter.listOf($proto.getParameterTypes());
-        } else {
+        if ($context != null) {
             $context.actions().forEach(Runnable::run);
-            var ib = $context.ib();
-            $value = ib.finish();
-            $parameters = mergeParameters(ib.registers(), $proto,
-                parameter_names.freeze(), parameter_annotations.freeze());
+            $value = $context.ib().finish();
         }
+        int total = $context == null ? $args : $context.ib().registers();
+        $parameters = mergeParameters(total, $proto,
+            parameter_names.freeze(), parameter_annotations.freeze());
     }
     : (
     ({$context == null}? regs=registers_directive[$args] {
-        parameter_names = new IntMap<>();
-        parameter_annotations = new IntMap<>();
         var ib = CodeBuilder.newInstance($regs.value, $args);
         $context = new IContext(ib, new ArrayList<>());
     })
@@ -630,9 +635,10 @@ method_body[ProtoId proto, int args, IndexedSet<Annotation> method_annotations]
         | debug_directive[$context.ib()]
         | catch_directive[$context.ib()]
         | catchall_directive[$context.ib()]
-        | parameter_directive[$context.ib(), parameter_names, parameter_annotations]
         )
     )
+    | {$bodiless || $context != null}?
+        parameter_directive[$context == null ? null : $context.ib(), parameter_names, parameter_annotations]
     | annotation { add($method_annotations, $annotation.value); }
     )*
     ;
@@ -654,13 +660,28 @@ parameter_directive[
         CodeBuilder ib, IntMap<String> parameter_names,
         IntMap<IndexedSet<Annotation>> parameter_annotations
     ]
-    @init{ int p; var annotations = new ArrayIndexedSet<Annotation>(); }
-    : PARAMETER_DIRECTIVE register[$ib] { p = $register.value; }
-    (COMMA name=string_literal { $parameter_names.append(p, $name.value); })?
+    @init{ int p; IndexedSet<Annotation> annotations; }
+    : PARAMETER_DIRECTIVE {isRegister()}? reg=RAW_SIMPLE_NAME {
+        String text = $reg.text;
+        if ($ib != null) {
+            p = CodeUtils.parseRegister($ib, text);
+        } else {
+            if (text.charAt(0) != 'p') {
+                throw new IllegalArgumentException("Expected a parameter register: " + text);
+            }
+            p = Integer.parseUnsignedInt(text, 1, text.length(), 10);
+        }
+        annotations = $parameter_annotations.computeIfAbsent(p, key -> new ArrayIndexedSet<>());
+    }
+    (COMMA name=string_literal {
+        String previous = $parameter_names.putIfAbsent(p, $name.value);
+        if (previous != null && !previous.equals($name.value)) {
+            throw new IllegalArgumentException("Conflicting parameter names at register " + p);
+        }
+    })?
     // Annotations before .end param belong to the parameter;
     // otherwise they are method annotations
     ((annotation { add(annotations, $annotation.value); })* END_PARAMETER_DIRECTIVE)?
-    { $parameter_annotations.append(p, annotations.freeze()); }
     ;
 label returns[String value]
     : COLON simple_name { $value = $simple_name.value; }

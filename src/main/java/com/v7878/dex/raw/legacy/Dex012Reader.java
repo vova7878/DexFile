@@ -378,7 +378,7 @@ public class Dex012Reader {
 
             var code = code_off == NO_OFFSET ? null :
                     (!reader.options().hasMethodBodies() ?
-                            CodeItem.EMPTY : readCodeItem(reader, mid, code_off));
+                            CodeItem.placeholder(mid, access_flags) : readCodeItem(reader, mid, code_off));
             var debug_info = code == null ? null : code.debug_info();
 
             var parameters = DexReader.buildParamaterList(

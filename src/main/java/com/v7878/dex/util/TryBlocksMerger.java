@@ -2,7 +2,6 @@ package com.v7878.dex.util;
 
 import com.v7878.collections.ArrayIndexedSet;
 import com.v7878.collections.IndexedSet;
-import com.v7878.collections.IntMap;
 import com.v7878.collections.IntSet;
 import com.v7878.dex.immutable.ExceptionHandler;
 import com.v7878.dex.immutable.TryBlock;
@@ -58,51 +57,34 @@ public class TryBlocksMerger {
             Integer catch_all_address = null;
         }
 
-        // The caller's list is never mutated: empty items are dropped
-        // from a local copy only
-        var items = new ArrayList<TryItem>(try_items);
-
-        int[] borders;
-        {
-            int count = items.size();
-            var borders_set = new IntSet(count);
-            for (int i = 0; i < count; ) {
-                var block = items.get(i);
-                int start = block.start(), end = block.end();
-                // Empty block
-                if (end <= start) {
-                    assert start == end;
-                    items.remove(i);
-                    count--;
-                    continue;
-                }
+        var borders_set = new IntSet(try_items.size());
+        for (var item : try_items) {
+            int start = item.start(), end = item.end();
+            assert start <= end;
+            if (start < end) {
                 borders_set.add(start);
                 borders_set.add(end);
-                i++;
             }
-            borders = borders_set.toArray();
         }
-        if (borders.length == 0) return IndexedSet.empty();
-        int elements_size = borders.length - 1;
+        if (borders_set.isEmpty()) return IndexedSet.empty();
+        int[] borders = borders_set.toArray();
+        var elements = new TryContainer[borders.length - 1];
+        Arrays.setAll(elements, i -> new TryContainer());
 
-        var elements = new IntMap<TryContainer>(elements_size);
-        for (int i = 0; i < elements_size; i++) {
-            elements.put(borders[i], new TryContainer());
-        }
-
-        for (var item : items) {
+        for (var item : try_items) {
+            int start = item.start(), end = item.end();
+            if (end <= start) continue;
             var exception = item.exception();
             var handler_address = item.handler();
             var is_exclusion = handler_address < 0;
 
-            int start_index = Arrays.binarySearch(borders, item.start());
-            int end_index = Arrays.binarySearch(borders, item.end());
+            int start_index = Arrays.binarySearch(borders, start);
+            int end_index = Arrays.binarySearch(borders, end);
             assert start_index >= 0 && end_index > start_index;
 
             for (int i = start_index; i < end_index; i++) {
                 var position = borders[i];
-                var container = elements.get(position);
-                assert container != null;
+                var container = elements[i];
                 if (exception == null) {
                     if (is_exclusion) {
                         container.handlers.clear();
@@ -129,8 +111,8 @@ public class TryBlocksMerger {
         }
 
         var out = new ArrayIndexedSet<TryBlock>();
-        for (int i = 0; i < elements_size; ) {
-            var container = elements.valueAt(i);
+        for (int i = 0; i < elements.length; ) {
+            var container = elements[i];
             if (container.catch_all_address == null && container.handlers.isEmpty()) {
                 // A stretch without any handler breaks the run
                 i++;
@@ -139,8 +121,8 @@ public class TryBlocksMerger {
             // Adjacent elements with a fully equal composition coalesce
             // into one block spanning the whole run
             int end_index = i + 1;
-            while (end_index < elements_size) {
-                var next = elements.valueAt(end_index);
+            while (end_index < elements.length) {
+                var next = elements[end_index];
                 if (!sameComposition(container.handlers, container.catch_all_address,
                         next.handlers, next.catch_all_address)) {
                     break;

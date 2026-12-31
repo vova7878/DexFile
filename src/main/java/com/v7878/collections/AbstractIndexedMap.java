@@ -11,7 +11,6 @@ import java.util.StringJoiner;
         implements IndexedMap<K, V> permits ArrayIndexedMap, DescendingMapView {
     private transient int hash = HashUtils.NO_HASH;
 
-    // view support: the concrete container's frozen state
     abstract boolean isFrozen();
 
     abstract K keyElementAt(int index);
@@ -41,12 +40,14 @@ import java.util.StringJoiner;
 
     @Override
     public final int hashCode() {
-        int h = hash;
-        if (h == HashUtils.NO_HASH) {
-            h = HashUtils.replaceZero(computeHashCode());
+        if (hash != HashUtils.NO_HASH) {
+            return hash;
         }
-        if (isFrozen()) hash = h;
-        return h;
+        int result = HashUtils.replaceZero(computeHashCode());
+        if (isFrozen()) {
+            hash = result;
+        }
+        return result;
     }
 
     private int computeHashCode() {
@@ -68,7 +69,7 @@ import java.util.StringJoiner;
             return "{}";
         }
         var join = new StringJoiner(", ", "{", "}");
-        forEach((k, e) -> join.add(k + "=" + e));
+        forEach((key, value) -> join.add(key + "=" + (value == this ? "(this Map)" : value)));
         return join.toString();
     }
 }

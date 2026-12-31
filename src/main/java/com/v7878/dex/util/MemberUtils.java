@@ -16,7 +16,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 public class MemberUtils {
 
@@ -207,7 +207,7 @@ public class MemberUtils {
      */
     @SuppressWarnings("unchecked")
     private static <T extends Comparable<? super T>> IndexedSet<T> toSet(
-            Iterable<T> values, BiConsumer<T, T> duplicateReporter) {
+            Iterable<T> values, Function<T, IllegalArgumentException> duplicate) {
         if (values == null) {
             return IndexedSet.empty();
         }
@@ -225,47 +225,35 @@ public class MemberUtils {
         for (int i = 1; i < array.length; i++) {
             T prev = (T) array[i - 1], cur = (T) array[i];
             if (prev.compareTo(cur) == 0) {
-                duplicateReporter.accept(prev, cur);
+                throw duplicate.apply(cur);
             }
         }
         return ArrayIndexedSet.ofSorted(array);
     }
 
     public static IndexedSet<FieldDef> toFieldSet(Iterable<FieldDef> fields) {
-        return toSet(fields, (prev, cur) -> {
-            throw duplicate(cur);
-        });
+        return toSet(fields, MemberUtils::duplicate);
     }
 
     public static IndexedSet<MethodDef> toMethodSet(Iterable<MethodDef> methods) {
-        return toSet(methods, (prev, cur) -> {
-            throw duplicate(cur);
-        });
+        return toSet(methods, MemberUtils::duplicate);
     }
 
     public static IndexedSet<Annotation> toAnnotationSet(Iterable<Annotation> annotations) {
-        return toSet(annotations, (prev, cur) -> {
-            throw duplicate(cur);
-        });
+        return toSet(annotations, MemberUtils::duplicate);
     }
 
     public static IndexedSet<AnnotationElement> toAnnotationElementSet(
             Iterable<AnnotationElement> elements) {
-        return toSet(elements, (prev, cur) -> {
-            throw duplicate(cur);
-        });
+        return toSet(elements, MemberUtils::duplicate);
     }
 
     public static IndexedSet<TryBlock> toTryBlockSet(Iterable<TryBlock> blocks) {
-        return toSet(blocks, (prev, cur) -> {
-            throw duplicate(cur);
-        });
+        return toSet(blocks, MemberUtils::duplicate);
     }
 
     public static IndexedSet<SwitchElement> toSwitchElementSet(
             Iterable<SwitchElement> elements) {
-        return toSet(elements, (prev, cur) -> {
-            throw duplicate(cur);
-        });
+        return toSet(elements, MemberUtils::duplicate);
     }
 }

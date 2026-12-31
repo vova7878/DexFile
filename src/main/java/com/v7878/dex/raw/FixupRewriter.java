@@ -5,10 +5,6 @@ import static com.v7878.dex.Opcode.FILL_ARRAY_DATA;
 import static com.v7878.dex.Opcode.GOTO_16;
 import static com.v7878.dex.Opcode.GOTO_32;
 import static com.v7878.dex.Opcode.M_GOTO_24;
-import static com.v7878.dex.Opcode.M_PACKED_SWITCH;
-import static com.v7878.dex.Opcode.M_PACKED_SWITCH_PAYLOAD;
-import static com.v7878.dex.Opcode.M_SPARSE_SWITCH;
-import static com.v7878.dex.Opcode.M_SPARSE_SWITCH_PAYLOAD;
 import static com.v7878.dex.WriteOptions.RawFix.DO_NOT_TOUCH;
 import static com.v7878.dex.WriteOptions.RawFix.USE_RAW;
 import static com.v7878.dex.WriteOptions.RawFix.USE_WRAPPER;
@@ -44,7 +40,6 @@ import com.v7878.dex.immutable.debug.SetFile;
 import com.v7878.dex.immutable.debug.SetPrologueEnd;
 import com.v7878.dex.immutable.debug.StartLocal;
 
-import java.util.LinkedHashMap;
 import java.util.function.IntFunction;
 
 public class FixupRewriter {
@@ -53,10 +48,12 @@ public class FixupRewriter {
     }
 
     private static Integer debugLabel(int offset, IntSet positions, int after) {
-        // TODO: Choosing the right location for debug elements within instructions
         int index = positions.indexOf(offset);
         if (index < 0) {
-            index = ~index - 1;
+            // Продвигаем элемент на следующую инструкцию, если он попадает мимо точной границы.
+            // TODO: это не совсем правильно, если есть несколько
+            //  элементов на разных позициях внутри одной инструкции
+            index = ~index;
         }
         if (index >= positions.size()) {
             return after;
@@ -162,65 +159,18 @@ public class FixupRewriter {
                     }
                 }
             }
-            case PACKED_SWITCH, SPARSE_SWITCH -> {
-                if (legacy) {
-                    // kept as is: the write fails on this instruction
-                }
-                var tmp = ((InstructionN1t) insn);
+            case PACKED_SWITCH, SPARSE_SWITCH, M_PACKED_SWITCH, M_SPARSE_SWITCH -> {
+                var tmp = (InstructionN1t) insn;
                 var data = (SwitchPayload) code_map.apply(offset + tmp.getBranchOffset());
                 var table = new IntMap<>(data.getSwitchElements().size());
                 for (var entry : data.getSwitchElements()) {
                     table.put(entry.getKey(), label(offset + entry.getOffset()));
                 }
-                ib.switch_(tmp.getRegister1(), table);
-            }
-            case M_PACKED_SWITCH, M_SPARSE_SWITCH -> {
-                if (!legacy) {
-                    // kept as is: the write fails on this instruction
+                if (opcode.isLegacy()) {
+                    ib.LEGACY.switch_(tmp.getRegister1(), table);
+                } else {
+                    ib.switch_(tmp.getRegister1(), table);
                 }
-                var tmp = ((InstructionN1t) insn);
-                var data = (SwitchPayload) code_map.apply(offset + tmp.getBranchOffset());
-
-                // Legacy dex switch instructions and their payloads carry 16-bit offsets.
-                // A trampoline is required to make the full 24-bit address range reachable.
-                // TODO: create CodeBuilder.LEGACY.switch_(...) for this
-
-                var table = new IntMap<>(data.getSwitchElements().size());
-                var branches = new LinkedHashMap<>(data.getSwitchElements().size());
-                for (var entry : data.getSwitchElements()) {
-                    var intermediate = CodeBuilder.new_label();
-                    var target = label(offset + entry.getOffset());
-                    table.put(entry.getKey(), intermediate);
-                    branches.put(intermediate, target);
-                }
-
-                boolean packed = table.lastKey() - table.firstKey() == table.size() - 1;
-
-                var current = ib.current_label();
-                var payload = CodeBuilder.new_label();
-                var default_br = CodeBuilder.new_label();
-
-                var op1 = packed ? M_PACKED_SWITCH : M_SPARSE_SWITCH;
-                var op2 = packed ? M_PACKED_SWITCH_PAYLOAD : M_SPARSE_SWITCH_PAYLOAD;
-
-                var trampoline = CodeBuilder.new_label();
-                ib.append_position(trampoline);
-
-                ib.f21t(op1, tmp.getRegister1(), payload);
-                ib.f20t_24(M_GOTO_24, default_br);
-
-                for (var br : branches.entrySet()) {
-                    ib.label(br.getKey());
-                    ib.f20t_24(M_GOTO_24, br.getValue());
-                }
-
-                ib.odd_spacer();
-                ib.label(payload);
-                ib.switch_payload(op2, trampoline, table);
-
-                ib.append_position(current);
-                ib.f20t_24(M_GOTO_24, trampoline);
-                ib.label(default_br);
             }
             case FILL_ARRAY_DATA -> {
                 if (legacy) {
@@ -286,8 +236,9 @@ public class FixupRewriter {
                 }
                 ib.raw(insn);
             }
-            // Emit a nop pseudo-instruction so no labels are lost
-            case NOP, PACKED_SWITCH_PAYLOAD, SPARSE_SWITCH_PAYLOAD,
+            // Keep real NOP instructions; payload markers are zero-size positions.
+            case NOP -> ib.raw(insn);
+            case PACKED_SWITCH_PAYLOAD, SPARSE_SWITCH_PAYLOAD,
                  M_PACKED_SWITCH_PAYLOAD, M_SPARSE_SWITCH_PAYLOAD -> ib.nop();
             default -> ib.raw(insn);
         }
@@ -296,20 +247,8 @@ public class FixupRewriter {
     public static MethodImplementation process(MethodImplementation impl, StringIndexer strings,
                                                StringFix string_fix, RawFix raw_fix,
                                                boolean debug, boolean legacy) {
-        check:
-        {
-            if (raw_fix != DO_NOT_TOUCH) break check;
-            if (string_fix == FIX_ALL) break check;
-            if (strings.getStringCount() >= 65535) {
-                if (string_fix == FIX_JUMBO) {
-                    break check;
-                } else {
-                    // No early failure here: strings with a large index may be
-                    // unused by the instructions. The method is left untouched;
-                    // if an index does not fit the instruction, the failure
-                    // happens exactly when that instruction is written.
-                }
-            }
+        if (raw_fix == DO_NOT_TOUCH && string_fix != FIX_ALL
+                && (legacy || string_fix != FIX_JUMBO || strings.getStringCount() <= 0x10000)) {
             return impl;
         }
 

@@ -4,8 +4,8 @@ import com.v7878.dex.util.EmptyArrays;
 
 import java.util.AbstractList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Comparator;
+import java.util.Collections;
+import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -18,14 +18,10 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
-import java.util.function.UnaryOperator;
 
 /**
- * The {@link IndexedMap} implementation.
- * <p>
- * A mutation invalidates every index: the surviving pairs shift. A
- * frozen map never mutates again, and the windows of
- * {@link #subMap(int, int)} share its content with no copying.
+ * An indexed map with constant-time positional access and logarithmic lookup.
+ * Insertion and removal can shift subsequent indices.
  */
 public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         extends AbstractIndexedMap<K, V> {
@@ -33,12 +29,20 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
     private Object[] values;
     private final int offset;
     private int size;
-    private boolean ro;
+    private boolean frozen;
+    private int revision;
 
+    /**
+     * Creates an empty writable map.
+     */
     public ArrayIndexedMap() {
         this(0);
     }
 
+    /**
+     * Creates an empty writable map with the requested capacity.
+     * Nonpositive capacities reserve no space.
+     */
     public ArrayIndexedMap(int initialCapacity) {
         if (initialCapacity <= 0) {
             this.keys = EmptyArrays.OBJECT;
@@ -49,11 +53,11 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         }
         this.offset = 0;
         this.size = 0;
-        this.ro = false;
+        this.frozen = false;
     }
 
     /**
-     * Always a writable copy of {@code other}'s window.
+     * Creates a writable shallow copy, even if {@code other} is frozen.
      */
     public ArrayIndexedMap(ArrayIndexedMap<K, V> other) {
         var length = other.size;
@@ -68,18 +72,18 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
                     other.offset, other.offset + length);
         }
         this.offset = 0;
-        this.ro = false;
+        this.frozen = false;
+        this.revision = 0;
     }
 
-    // Every window shares a frozen parent's arrays, so a non-zero
-    // offset always implies ro
+    // Only frozen windows may have a nonzero offset.
     ArrayIndexedMap(Object[] keys, Object[] values, int offset, int size,
-                    boolean ro) {
+                    boolean frozen) {
         this.keys = keys;
         this.values = values;
         this.offset = offset;
         this.size = size;
-        this.ro = ro;
+        this.frozen = frozen;
     }
 
     private static final ArrayIndexedMap<?, ?> EMPTY = new ArrayIndexedMap<>(
@@ -92,30 +96,42 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public ArrayIndexedMap<K, V> duplicate() {
-        return ro ? this : new ArrayIndexedMap<>(this);
+        return frozen ? this : new ArrayIndexedMap<>(this);
     }
 
     @Override
     public ArrayIndexedMap<K, V> freeze() {
-        if (ro) {
+        if (frozen) {
             return this;
         }
         trimToSize();
-        ro = true;
+        frozen = true;
         return this;
     }
 
     @Override
     boolean isFrozen() {
-        return ro;
+        return frozen;
     }
 
     private void checkWritable() {
-        if (ro) {
+        if (frozen) {
             throw new UnsupportedOperationException();
         }
     }
 
+    private void checkUnmodified(int expected) {
+        checkWritable();
+        if (revision != expected) {
+            throw new ConcurrentModificationException();
+        }
+    }
+
+    /**
+     * Reserves space for at least {@code minCapacity} mappings.
+     *
+     * @throws UnsupportedOperationException if frozen
+     */
     public void ensureCapacity(int minCapacity) {
         checkWritable();
         if (keys.length - offset < minCapacity) {
@@ -124,6 +140,12 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         }
     }
 
+    /**
+     * Releases unused capacity.
+     *
+     * @return whether capacity decreased
+     * @throws UnsupportedOperationException if frozen
+     */
     public boolean trimToSize() {
         checkWritable();
         int length = offset + size;
@@ -173,27 +195,23 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public boolean containsKey(K key) {
-        Objects.requireNonNull(key);
         return indexOfKey(key) >= 0;
     }
 
     @Override
     public boolean containsKeyExactly(K key) {
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         return i >= 0 && Objects.equals(keyElementAt(i), key);
     }
 
     @Override
     public V get(K key) {
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         return i >= 0 ? valueElementAt(i) : null;
     }
 
     @Override
     public V getOrDefault(K key, V defaultValue) {
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         return i >= 0 ? valueElementAt(i) : defaultValue;
     }
@@ -227,26 +245,17 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
     }
 
     private void insertAt(int index, K key, V value) {
+        checkWritable();
         keys = ArraySupport.insert(keys, offset + size, offset + index, key);
         values = ArraySupport.insert(values, offset + size, offset + index,
                 value);
         size++;
-    }
-
-    private void removeAtRaw(int index) {
-        int from = offset + index + 1;
-        int end = offset + size;
-        if (from < end) {
-            System.arraycopy(keys, from, keys, offset + index, end - from);
-            System.arraycopy(values, from, values, offset + index, end - from);
-        }
-        size--;
+        revision++;
     }
 
     @Override
     public V put(K key, V value) {
         checkWritable();
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         if (i >= 0) {
             return setValueAtRaw(i, value);
@@ -257,8 +266,10 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @SuppressWarnings("unchecked")
     private V setValueAtRaw(int index, V value) {
+        checkWritable();
         var out = (V) values[offset + index];
         values[offset + index] = value;
+        revision++;
         return out;
     }
 
@@ -291,7 +302,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public V putIfAbsent(K key, V value) {
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         if (i >= 0) {
             return valueElementAt(i);
@@ -303,7 +313,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public boolean replace(K key, V value) {
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         if (i < 0) {
             return false;
@@ -315,7 +324,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public boolean replace(K key, V oldValue, V newValue) {
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         if (i < 0 || !Objects.equals(valueElementAt(i), oldValue)) {
             return false;
@@ -335,11 +343,8 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
             return valueElementAt(i);
         }
         checkWritable();
-        V newValue = mappingFunction.apply(key);
-        if (newValue != null) {
-            insertAt(~i, key, newValue);
-        }
-        return newValue;
+        int expected = revision;
+        return applyResult(expected, i, key, mappingFunction.apply(key));
     }
 
     @Override
@@ -352,13 +357,8 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
             return null;
         }
         checkWritable();
-        V newValue = remappingFunction.apply(key, valueElementAt(i));
-        if (newValue == null) {
-            removeAtRaw(i);
-        } else {
-            setValueAtRaw(i, newValue);
-        }
-        return newValue;
+        int expected = revision;
+        return applyResult(expected, i, key, remappingFunction.apply(key, valueElementAt(i)));
     }
 
     @Override
@@ -369,17 +369,8 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         Objects.requireNonNull(remappingFunction);
         int i = indexOfKey(key);
         V oldValue = i >= 0 ? valueElementAt(i) : null;
-        V newValue = remappingFunction.apply(key, oldValue);
-        if (newValue == null) {
-            if (i >= 0) {
-                removeAtRaw(i);
-            }
-        } else if (i >= 0) {
-            setValueAtRaw(i, newValue);
-        } else {
-            insertAt(~i, key, newValue);
-        }
-        return newValue;
+        int expected = revision;
+        return applyResult(expected, i, key, remappingFunction.apply(key, oldValue));
     }
 
     @Override
@@ -390,57 +381,57 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         Objects.requireNonNull(value);
         Objects.requireNonNull(remappingFunction);
         int i = indexOfKey(key);
-        V newValue;
-        if (i < 0) {
-            newValue = value;
+        int expected = revision;
+        V result = i < 0 ? value : remappingFunction.apply(valueElementAt(i), value);
+        return applyResult(expected, i, key, result);
+    }
+
+    private V applyResult(int expected, int index, K key, V result) {
+        checkUnmodified(expected);
+        if (result == null) {
+            if (index >= 0) {
+                removeAtRange(index, index + 1);
+            }
+        } else if (index >= 0) {
+            setValueAtRaw(index, result);
         } else {
-            newValue = remappingFunction.apply(valueElementAt(i), value);
+            insertAt(~index, key, result);
         }
-        if (newValue == null) {
-            removeAtRaw(i);
-        } else if (i >= 0) {
-            setValueAtRaw(i, newValue);
-        } else {
-            insertAt(~i, key, newValue);
-        }
-        return newValue;
+        return result;
     }
 
     @Override
     public V remove(K key) {
         checkWritable();
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         if (i < 0) {
             return null;
         }
         var out = valueElementAt(i);
-        removeAtRaw(i);
+        removeAtRange(i, i + 1);
         return out;
     }
 
     @Override
     public boolean remove(K key, V value) {
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         if (i < 0 || !Objects.equals(valueElementAt(i), value)) {
             return false;
         }
         checkWritable();
-        removeAtRaw(i);
+        removeAtRange(i, i + 1);
         return true;
     }
 
     @Override
     public V removeExactly(K key) {
         checkWritable();
-        Objects.requireNonNull(key);
         int i = indexOfKey(key);
         if (i < 0 || !Objects.equals(keyElementAt(i), key)) {
             return null;
         }
         var out = valueElementAt(i);
-        removeAtRaw(i);
+        removeAtRange(i, i + 1);
         return out;
     }
 
@@ -490,41 +481,27 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         checkWritable();
         Objects.requireNonNull(fromComparison);
         Objects.requireNonNull(toComparison);
+        int expected = revision;
         int lo = fromInclusive ? lowerBound(fromComparison)
                 : upperBound(fromComparison);
         int hi = toInclusive ? upperBound(toComparison)
                 : lowerBound(toComparison);
+        checkUnmodified(expected);
         return lo < hi && removeAtRange(lo, hi);
     }
 
-    /**
-     * The shared removeAll/retainAll walk: the sorted argument orders and
-     * this map's window are walked in lockstep and the window compacted
-     * in place, keeping the pairs whose key order occurs in the argument
-     * exactly when {@code keep} is set.
-     */
-    private boolean bulkFilter(Iterable<?> elements, boolean keep) {
+    private boolean bulkFilter(Iterable<?> elements, boolean retain) {
         checkWritable();
-        Object[] orders = ArrayIndexedSet.sortedOrdersOf(elements);
-        int w = 0, j = 0;
-        boolean modified = false;
-        for (int i = 0; i < size; i++) {
-            K key = keyElementAt(i);
-            while (j < orders.length && ArrayIndexedSet.compareKeys(orders[j], key) < 0) {
-                j++;
-            }
-            boolean match = j < orders.length
-                    && ArrayIndexedSet.compareKeys(orders[j], key) == 0;
-            if (match != keep) {
-                modified = true;
-            } else {
-                keys[offset + w] = keys[offset + i];
-                values[offset + w] = values[offset + i];
-                w++;
-            }
+        int expected = revision;
+        var removed = ArraySupport.removals(keys, size, elements, retain);
+        checkUnmodified(expected);
+        if (removed.isEmpty()) {
+            return false;
         }
-        size = w;
-        return modified;
+        ArraySupport.compact(values, size, removed);
+        size = ArraySupport.compact(keys, size, removed);
+        revision++;
+        return true;
     }
 
     @Override
@@ -532,7 +509,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         checkWritable();
         Objects.checkIndex(index, size);
         var out = valueElementAt(index);
-        removeAtRaw(index);
+        removeAtRange(index, index + 1);
         return out;
     }
 
@@ -540,26 +517,19 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
     public boolean removeAtRange(int fromIndex, int toIndex) {
         checkWritable();
         Objects.checkFromToIndex(fromIndex, toIndex, size);
-        if (toIndex <= fromIndex) {
+        if (fromIndex == toIndex) {
             return false;
         }
-        if (toIndex < size) {
-            // The roles are swapped on purpose: 'toIndex' is the source and
-            // 'fromIndex' the destination of this copy
-            int count = size - toIndex;
-            System.arraycopy(keys, offset + toIndex, keys, offset + fromIndex,
-                    count);
-            System.arraycopy(values, offset + toIndex, values,
-                    offset + fromIndex, count);
-        }
+        ArraySupport.removeRange(keys, size, fromIndex, toIndex);
+        ArraySupport.removeRange(values, size, fromIndex, toIndex);
         size -= toIndex - fromIndex;
+        revision++;
         return true;
     }
 
     @Override
     public void clear() {
-        checkWritable();
-        size = 0;
+        removeAtRange(0, size);
     }
 
     @Override
@@ -569,7 +539,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
             return null;
         }
         var out = entryAt(0);
-        removeAtRaw(0);
+        removeAtRange(0, 1);
         return out;
     }
 
@@ -580,7 +550,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
             return null;
         }
         var out = entryAt(size - 1);
-        removeAtRaw(size - 1);
+        removeAtRange(size - 1, size);
         return out;
     }
 
@@ -608,65 +578,49 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public Entry<K, V> lowerEntry(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i - 1 : ~i - 1;
+        int i = lowerBoundOf(key) - 1;
         return i >= 0 ? entryAt(i) : null;
     }
 
     @Override
     public Entry<K, V> floorEntry(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i : ~i - 1;
+        int i = upperBoundOf(key) - 1;
         return i >= 0 ? entryAt(i) : null;
     }
 
     @Override
     public Entry<K, V> ceilingEntry(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i : ~i;
+        int i = lowerBoundOf(key);
         return i < size ? entryAt(i) : null;
     }
 
     @Override
     public Entry<K, V> higherEntry(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i + 1 : ~i;
+        int i = upperBoundOf(key);
         return i < size ? entryAt(i) : null;
     }
 
     @Override
     public K lowerKey(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i - 1 : ~i - 1;
+        int i = lowerBoundOf(key) - 1;
         return i >= 0 ? keyElementAt(i) : null;
     }
 
     @Override
     public K floorKey(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i : ~i - 1;
+        int i = upperBoundOf(key) - 1;
         return i >= 0 ? keyElementAt(i) : null;
     }
 
     @Override
     public K ceilingKey(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i : ~i;
+        int i = lowerBoundOf(key);
         return i < size ? keyElementAt(i) : null;
     }
 
     @Override
     public K higherKey(K key) {
-        Objects.requireNonNull(key);
-        int i = indexOfKey(key);
-        i = i >= 0 ? i + 1 : ~i;
+        int i = upperBoundOf(key);
         return i < size ? keyElementAt(i) : null;
     }
 
@@ -726,7 +680,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     private ArrayIndexedMap<K, V> window(int fromIndex, int toIndex) {
         Objects.checkFromToIndex(fromIndex, toIndex, size);
-        if (ro) {
+        if (frozen) {
             return new ArrayIndexedMap<>(keys, values, offset + fromIndex,
                     toIndex - fromIndex, true);
         }
@@ -752,7 +706,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         Objects.requireNonNull(fromKey);
         Objects.requireNonNull(toKey);
         if (fromKey.compareTo(toKey) > 0) {
-            throw new IllegalArgumentException("fromKey > toKey");
+            throw new IllegalArgumentException("Start key follows end key");
         }
         int lo = fromInclusive ? lowerBoundOf(fromKey)
                 : upperBoundOf(fromKey);
@@ -828,37 +782,8 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public Iterator<Entry<K, V>> iterator() {
-        return new Iterator<>() {
-            int cursor;       // Index of next element to return
-            int lastRet = -1; // Index of last element returned; -1 if no such
-
-            @Override
-            public boolean hasNext() {
-                return cursor < size;
-            }
-
-            @Override
-            public Entry<K, V> next() {
-                int i = cursor;
-                if (i >= size) {
-                    throw new NoSuchElementException();
-                }
-                cursor = i + 1;
-                return entryAt(lastRet = i);
-            }
-
-            @Override
-            public void remove() {
-                checkWritable();
-                int i = lastRet;
-                if (i < 0) {
-                    throw new IllegalStateException();
-                }
-                removeAt(i);
-                cursor = i;
-                lastRet = -1;
-            }
-        };
+        return ArraySupport.iterator(this::size, this::entryAt, false,
+                this::checkWritable, this::removeAt);
     }
 
     @Override
@@ -871,142 +796,26 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public Iterator<Entry<K, V>> descendingEntryIterator() {
-        return new Iterator<>() {
-            int cursor = size; // Index of the next element, going down
-            int lastRet = -1;
-
-            @Override
-            public boolean hasNext() {
-                return cursor > 0;
-            }
-
-            @Override
-            public Entry<K, V> next() {
-                int i = cursor - 1;
-                if (i < 0) {
-                    throw new NoSuchElementException();
-                }
-                cursor = i;
-                return entryAt(lastRet = i);
-            }
-
-            @Override
-            public void remove() {
-                checkWritable();
-                int i = lastRet;
-                if (i < 0) {
-                    throw new IllegalStateException();
-                }
-                removeAt(i);
-                cursor = i;
-                lastRet = -1;
-            }
-        };
+        return ArraySupport.iterator(this::size, this::entryAt, true,
+                this::checkWritable, this::removeAt);
     }
 
     @Override
     public Iterator<K> keyIterator() {
-        return new Iterator<>() {
-            int cursor;       // Index of next element to return
-            int lastRet = -1; // Index of last element returned; -1 if no such
-
-            @Override
-            public boolean hasNext() {
-                return cursor < size;
-            }
-
-            @Override
-            public K next() {
-                int i = cursor;
-                if (i >= size) {
-                    throw new NoSuchElementException();
-                }
-                cursor = i + 1;
-                return keyElementAt(lastRet = i);
-            }
-
-            @Override
-            public void remove() {
-                checkWritable();
-                int i = lastRet;
-                if (i < 0) {
-                    throw new IllegalStateException();
-                }
-                removeAt(i);
-                cursor = i;
-                lastRet = -1;
-            }
-        };
+        return ArraySupport.iterator(this::size, this::keyElementAt, false,
+                this::checkWritable, this::removeAt);
     }
 
     @Override
     public Iterator<K> descendingKeyIterator() {
-        return new Iterator<>() {
-            int cursor = size; // Index of the next element, going down
-            int lastRet = -1;
-
-            @Override
-            public boolean hasNext() {
-                return cursor > 0;
-            }
-
-            @Override
-            public K next() {
-                int i = cursor - 1;
-                if (i < 0) {
-                    throw new NoSuchElementException();
-                }
-                cursor = i;
-                return keyElementAt(lastRet = i);
-            }
-
-            @Override
-            public void remove() {
-                checkWritable();
-                int i = lastRet;
-                if (i < 0) {
-                    throw new IllegalStateException();
-                }
-                removeAt(i);
-                cursor = i;
-                lastRet = -1;
-            }
-        };
+        return ArraySupport.iterator(this::size, this::keyElementAt, true,
+                this::checkWritable, this::removeAt);
     }
 
     @Override
     public Iterator<V> valueIterator() {
-        return new Iterator<>() {
-            int cursor;       // Index of next element to return
-            int lastRet = -1; // Index of last element returned; -1 if no such
-
-            @Override
-            public boolean hasNext() {
-                return cursor < size;
-            }
-
-            @Override
-            public V next() {
-                int i = cursor;
-                if (i >= size) {
-                    throw new NoSuchElementException();
-                }
-                cursor = i + 1;
-                return valueElementAt(lastRet = i);
-            }
-
-            @Override
-            public void remove() {
-                checkWritable();
-                int i = lastRet;
-                if (i < 0) {
-                    throw new IllegalStateException();
-                }
-                removeAt(i);
-                cursor = i;
-                lastRet = -1;
-            }
-        };
+        return ArraySupport.iterator(this::size, this::valueElementAt, false,
+                this::checkWritable, this::removeAt);
     }
 
     @Override
@@ -1026,7 +835,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
     @Override
     public List<V> values() {
-        return new ValuesView<>(this);
+        return Collections.unmodifiableList(new ValuesView<>(this));
     }
 
     /**
@@ -1069,7 +878,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         @Override
         public IndexedMap<K, V> duplicate() {
-            return map.duplicate().descendingMap();
+            return isFrozen() ? this : map.duplicate().descendingMap();
         }
 
         @Override
@@ -1208,19 +1017,19 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         @Override
         public boolean removeRange(K fromKey, K toKey) {
-            return map.removeRange(fromKey, toKey);
+            return removeRange(fromKey, true, toKey, false);
         }
 
         @Override
         public boolean removeRange(K fromKey, boolean fromInclusive,
                                    K toKey, boolean toInclusive) {
-            return map.removeRange(fromKey, fromInclusive, toKey, toInclusive);
+            return map.removeRange(toKey, toInclusive, fromKey, fromInclusive);
         }
 
         @Override
         public boolean removeRange(ToIntFunction<? super K> fromComparison,
                                    ToIntFunction<? super K> toComparison) {
-            return map.removeRange(fromComparison, toComparison);
+            return removeRange(fromComparison, true, toComparison, false);
         }
 
         @Override
@@ -1228,8 +1037,8 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
                                    boolean fromInclusive,
                                    ToIntFunction<? super K> toComparison,
                                    boolean toInclusive) {
-            return map.removeRange(fromComparison, fromInclusive,
-                    toComparison, toInclusive);
+            return map.removeRange(toComparison, toInclusive,
+                    fromComparison, fromInclusive);
         }
 
         @Override
@@ -1399,7 +1208,9 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         public IndexedMap<K, V> subMap(
                 ToIntFunction<? super K> fromComparison,
                 ToIntFunction<? super K> toComparison) {
-            return map.subMap(fromComparison, toComparison).descendingMap();
+            int from = lowerBound(fromComparison);
+            int to = lowerBound(toComparison);
+            return subMap(from, Math.max(from, to));
         }
 
         @Override
@@ -1438,18 +1249,8 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         @Override
         public Iterator<V> valueIterator() {
-            var entries = map.descendingEntryIterator();
-            return new Iterator<>() {
-                @Override
-                public boolean hasNext() {
-                    return entries.hasNext();
-                }
-
-                @Override
-                public V next() {
-                    return entries.next().value();
-                }
-            };
+            return ArraySupport.iterator(map::size, map::valueElementAt, true,
+                    map::checkWritable, map::removeAt);
         }
 
         @Override
@@ -1469,7 +1270,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         @Override
         public List<V> values() {
-            return new ValuesView<>(this);
+            return Collections.unmodifiableList(new ValuesView<>(this));
         }
     }
 
@@ -1519,6 +1320,7 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         @Override
         public IndexedSet<T> freeze() {
+            map.freeze();
             return this;
         }
 
@@ -1533,10 +1335,11 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
                 return this;
             }
             var out = new ArrayIndexedSet<T>(size());
-            for (int i = 0; i < size(); i++) {
-                out.add(get(i));
+            int size = size();
+            for (int i = 0; i < size; i++) {
+                out.append(get(ascending ? i : size - 1 - i));
             }
-            return out;
+            return ascending ? out : out.descendingSet();
         }
 
         @Override
@@ -1636,56 +1439,12 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         @Override
         public Iterator<T> iterator() {
-            return new Iterator<>() {
-                int cursor;
-
-                @Override
-                public boolean hasNext() {
-                    return cursor < size();
-                }
-
-                @Override
-                public T next() {
-                    int i = cursor;
-                    if (i >= size()) {
-                        throw new NoSuchElementException();
-                    }
-                    cursor = i + 1;
-                    return get(i);
-                }
-
-                @Override
-                public void remove() {
-                    throw new UnsupportedOperationException();
-                }
-            };
+            return ArraySupport.iterator(this::size, this::get, false, null, null);
         }
 
         @Override
         public Iterator<T> descendingIterator() {
-            return new Iterator<>() {
-                int cursor = size(); // the element largest at creation
-
-                @Override
-                public boolean hasNext() {
-                    return cursor > 0 && cursor <= size();
-                }
-
-                @Override
-                public T next() {
-                    int i = cursor - 1;
-                    if (i < 0 || cursor > size()) {
-                        throw new NoSuchElementException();
-                    }
-                    cursor = i;
-                    return get(i);
-                }
-
-                @Override
-                public void remove() {
-                    throw new UnsupportedOperationException();
-                }
-            };
+            return ArraySupport.iterator(this::size, this::get, true, null, null);
         }
 
         @Override
@@ -1931,15 +1690,6 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
             return map.higherEntry(element.key());
         }
 
-        // The unary forms run through the map's key searches with the
-        // entry rebuilt from the probed key, so every presentation
-        // order works and the comparator contract holds
-        private ToIntFunction<? super K> byKey(
-                ToIntFunction<? super Entry<K, V>> comparison) {
-            Objects.requireNonNull(comparison);
-            return key -> comparison.applyAsInt(new Entry<>(key, map.get(key)));
-        }
-
         @Override
         public Entry<K, V> find(ToIntFunction<? super Entry<K, V>> comparison) {
             int i = findIndex(comparison);
@@ -1948,17 +1698,33 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
 
         @Override
         public int findIndex(ToIntFunction<? super Entry<K, V>> comparison) {
-            return map.findKeyIndex(byKey(comparison));
+            Objects.requireNonNull(comparison);
+            int low = 0, high = size() - 1;
+            while (low <= high) {
+                int mid = (low + high) >>> 1;
+                int order = comparison.applyAsInt(get(mid));
+                if (order == 0) {
+                    return mid;
+                }
+                if ((order < 0) == ascending) {
+                    low = mid + 1;
+                } else {
+                    high = mid - 1;
+                }
+            }
+            return ~low;
         }
 
         @Override
         public int lowerBound(ToIntFunction<? super Entry<K, V>> comparison) {
-            return map.lowerBound(byKey(comparison));
+            int index = findIndex(comparison);
+            return index >= 0 ? index : ~index;
         }
 
         @Override
         public int upperBound(ToIntFunction<? super Entry<K, V>> comparison) {
-            return map.upperBound(byKey(comparison));
+            int index = findIndex(comparison);
+            return index >= 0 ? index + 1 : ~index;
         }
 
         @Override
@@ -2031,20 +1797,20 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         public IndexedSet<Entry<K, V>> subSet(
                 ToIntFunction<? super Entry<K, V>> fromComparison,
                 ToIntFunction<? super Entry<K, V>> toComparison) {
-            return map.subMap(byKey(fromComparison),
-                    byKey(toComparison)).entrySet();
+            int from = lowerBound(fromComparison);
+            return subSet(from, Math.max(from, lowerBound(toComparison)));
         }
 
         @Override
         public IndexedSet<Entry<K, V>> headSet(
                 ToIntFunction<? super Entry<K, V>> toComparison) {
-            return map.headMap(byKey(toComparison)).entrySet();
+            return subSet(0, lowerBound(toComparison));
         }
 
         @Override
         public IndexedSet<Entry<K, V>> tailSet(
                 ToIntFunction<? super Entry<K, V>> fromComparison) {
-            return map.tailMap(byKey(fromComparison)).entrySet();
+            return subSet(lowerBound(fromComparison), size());
         }
 
         @Override
@@ -2073,63 +1839,17 @@ public final class ArrayIndexedMap<K extends Comparable<? super K>, V>
         }
 
         @Override
+        public Iterator<V> iterator() {
+            return ArraySupport.iterator(this::size, this::get, false, null, null);
+        }
+
+        @Override
         public Spliterator<V> spliterator() {
             int flags = Spliterator.ORDERED;
             if (map.isFrozen()) {
                 flags |= Spliterator.IMMUTABLE;
             }
             return Spliterators.spliterator(iterator(), size(), flags);
-        }
-
-        // every mutator refuses: the view never maps into the parent
-        @Override
-        public boolean addAll(Collection<? extends V> elements) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean addAll(int index, Collection<? extends V> elements) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean remove(Object element) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean removeAll(Collection<?> elements) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean retainAll(Collection<?> elements) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean removeIf(Predicate<? super V> filter) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void replaceAll(UnaryOperator<V> operator) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void sort(Comparator<? super V> comparator) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void clear() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        protected void removeRange(int fromIndex, int toIndex) {
-            throw new UnsupportedOperationException();
         }
     }
 }

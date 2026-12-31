@@ -2,6 +2,7 @@ package com.v7878.collections;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -9,46 +10,31 @@ import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 /**
- * A sorted map of partially ordered keys with index access and a
- * freeze/duplicate lifecycle.
+ * A map indexed in natural key order, or in reverse order for a descending view.
+ * Keys are non-null. A mapping to a null value counts as present.
+ * A comparison result of zero identifies a single key; operations ending in
+ * {@code Exactly} additionally require equality. Two indexed maps are equal when
+ * their keys and values are equal at each index and their sizes match.
  * <p>
- * Iteration and the indices follow the key order, and one pair is
- * kept per key order: two keys that compare equal never coexist, even
- * when they are not {@code equals}. Index {@code 0} holds the pair
- * with the smallest key; every index accessor checks
- * {@code 0 <= index < size()}. Values may be {@code null}, keys may
- * not, and a mapping to {@code null} counts as kept: the key
- * exists.
+ * Indices start at zero. Invalid indices and invalid half-open index ranges throw
+ * {@link IndexOutOfBoundsException}. Iterators read by index and are not fail-fast;
+ * changes before the cursor can skip or repeat entries.
  * <p>
- * The key queries come in two modes: by order, working with the pair
- * whose key compares equal to the argument, and exactly, additionally
- * requiring {@code equals} on that key. Every mutation works by
- * order and throws {@link UnsupportedOperationException} after
- * {@link #freeze()}; the bulk operations treat a {@code null}
- * argument as empty.
+ * Ranges follow this map's iteration order. Inverted key bounds throw
+ * {@link IllegalArgumentException} for {@code subMap}; inverted comparison bounds
+ * yield an empty range. {@code removeRange} removes nothing for inverted bounds.
+ * All subMap, headMap and tailMap results are frozen snapshots. They may share
+ * storage with a frozen source.
  * <p>
- * Every subMap/headMap/tailMap range is an unmodifiable view sharing
- * this map's content when it is frozen, and a detached frozen copy
- * when it is mutable. The keySet, entrySet and values views are
- * different: live and read-only, every read follows this map's
- * current state, so a change to a mutable map appears in them at
- * once, and every view mutator throws
- * {@link UnsupportedOperationException}.
+ * A unary comparison compares a stored key to a target in natural order, even
+ * in descending views. Return a negative number before the target, zero at the
+ * target and a positive number after it. Results are undefined if the signs do
+ * not follow natural order or more than one key matches.
  * <p>
- * The view iterators read by index from the current state: growth
- * beyond the cursor extends the walk and shrinkage ends it early,
- * while a change below the cursor shifts the upcoming elements; the
- * descending iterator starts at the element that was largest at its
- * creation.
- * <p>
- * Searches take an external unary comparator over the keys: it
- * receives a container key and returns the sign of that key compared
- * to the sought target the closure captures. Negative means the key
- * sorts before the target, {@code 0} a match, positive after it. The
- * comparator must agree with the keys' natural order: when it orders
- * them differently, or its order is coarser - it returns {@code 0}
- * for keys that {@code compareTo} distinguishes - the result is
- * undefined.
+ * Entries are immutable snapshots. The key, entry and value views are live and
+ * read-only. Changes to the map appear in them immediately.
+ * Bulk mutators ignore a null iterable, including {@code retainAll}.
+ * Callbacks must not modify or freeze this map.
  */
 public sealed interface IndexedMap<K extends Comparable<? super K>, V>
         extends Iterable<IndexedMap.Entry<K, V>>
@@ -74,12 +60,18 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     }
 
     /**
-     * Seals and returns {@code this}; idempotent.
+     * Permanently prevents mutation and returns this map. Repeated calls are harmless.
+     * Mutators throw {@link UnsupportedOperationException} when frozen, except for
+     * {@code putIfAbsent}, {@code replace}, conditional {@code remove},
+     * {@code computeIfAbsent} and {@code computeIfPresent} when their condition
+     * is false. A frozen map never invokes a mapping or remapping function.
+     * Keys and values must retain stable equality and hash codes once frozen.
      */
     IndexedMap<K, V> freeze();
 
     /**
-     * {@code this} when frozen; a writable copy when mutable.
+     * Returns this map if frozen, otherwise an independent writable shallow copy
+     * in the same iteration order.
      */
     IndexedMap<K, V> duplicate();
 
@@ -89,7 +81,7 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     int size();
 
     /**
-     * Whether no pair is kept.
+     * Whether this map is empty.
      */
     default boolean isEmpty() {
         return size() == 0;
@@ -97,7 +89,7 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
 
     /**
      * The index of the pair whose key compares equal to {@code key},
-     * or {@code ~(insertion point)} when the order is absent.
+     * or {@code ~(insertion point)} when absent.
      */
     int indexOfKey(K key);
 
@@ -114,13 +106,13 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
 
     /**
      * The value under the key comparing equal to {@code key}, or
-     * {@code null} when the order is absent.
+     * {@code null} when absent.
      */
     V get(K key);
 
     /**
      * The value under the key comparing equal to {@code key}, or
-     * {@code defaultValue} when the order is absent.
+     * {@code defaultValue} when absent.
      */
     V getOrDefault(K key, V defaultValue);
 
@@ -135,27 +127,25 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     V valueAt(int index);
 
     /**
-     * The pair at {@code index}.
+     * A snapshot of the pair at {@code index}.
      */
     Entry<K, V> entryAt(int index);
 
     /**
-     * Whether a pair with an {@code equals}-equal {@code value} is
-     * kept.
+     * Whether any stored value equals {@code value}, including null.
      */
     boolean containsValue(Object value);
 
     /**
-     * Puts the pair, and the value under a key comparing equal to
-     * {@code key} is replaced.
+     * Associates {@code key} with {@code value}. If a key compares equal,
+     * retains the original key and replaces only its value.
      *
      * @return the previous value, or {@code null} when absent
      */
     V put(K key, V value);
 
     /**
-     * Puts the pair as {@link #put} does, skipping the search when
-     * {@code key} sorts above the current last key.
+     * Equivalent to {@link #put}, optimized for ascending input.
      *
      * @return the previous value, or {@code null} when absent
      */
@@ -186,7 +176,7 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
 
     /**
      * Puts the value of {@code mappingFunction} under the key
-     * comparing equal to {@code key} when the order is absent; a
+     * comparing equal to {@code key} when absent; a
      * {@code null} result leaves the order absent.
      *
      * @return the current value under the key
@@ -216,8 +206,8 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
               BiFunction<? super K, ? super V, ? extends V> remappingFunction);
 
     /**
-     * Puts {@code value} under the key comparing equal to
-     * {@code key} when the order is absent, and otherwise replaces
+     * Puts the non-null {@code value} under the key comparing equal to
+     * {@code key} when absent, and otherwise replaces
      * the value with {@code remappingFunction} applied to the kept
      * value and {@code value}; a {@code null} result removes the
      * pair.
@@ -351,11 +341,15 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
 
     /**
      * The smallest key.
+     *
+     * @throws NoSuchElementException if empty
      */
     K firstKey();
 
     /**
      * The largest key.
+     *
+     * @throws NoSuchElementException if empty
      */
     K lastKey();
 
@@ -417,13 +411,13 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     Entry<K, V> higherEntry(K key);
 
     /**
-     * The exact key the comparison targets, or {@code null}.
+     * The key matching the comparison, or {@code null}.
      */
     K findKey(ToIntFunction<? super K> comparison);
 
     /**
      * The index of the key the comparison targets, or
-     * {@code ~(insertion point)} when the order is absent.
+     * {@code ~(insertion point)} when absent.
      */
     int findKeyIndex(ToIntFunction<? super K> comparison);
 
@@ -473,8 +467,8 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     IndexedMap<K, V> subMap(int fromIndex, int toIndex);
 
     /**
-     * The pairs at and above {@code fromKey} and below {@code toKey},
-     * each bound included exactly when its flag is set.
+     * The pairs between {@code fromKey} and {@code toKey}, including
+     * each bound only when its flag is set.
      */
     IndexedMap<K, V> subMap(K fromKey, boolean fromInclusive,
                             K toKey, boolean toInclusive);
@@ -486,8 +480,7 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     IndexedMap<K, V> headMap(K toKey, boolean inclusive);
 
     /**
-     * The pairs at and above {@code fromKey}, the bound included when
-     * {@code inclusive}.
+     * The pairs following {@code fromKey}, including the bound if requested.
      */
     IndexedMap<K, V> tailMap(K fromKey, boolean inclusive);
 
@@ -558,18 +551,17 @@ public sealed interface IndexedMap<K extends Comparable<? super K>, V>
     }
 
     /**
-     * This map's content presented in reverse: iteration, indices and
-     * the navigation bounds run from the largest key down.
+     * A live view in reverse order. Mutations and freezing affect both presentations.
      */
     IndexedMap<K, V> descendingMap();
 
     /**
-     * The keys in key order.
+     * The keys in key order. Freezing this view freezes the map.
      */
     IndexedSet<K> keySet();
 
     /**
-     * The pairs in key order.
+     * The pairs in key order. Freezing this view freezes the map.
      */
     IndexedSet<Entry<K, V>> entrySet();
 

@@ -53,6 +53,8 @@ public interface RandomInput extends RandomAccess {
 
     /**
      * Reads one byte, advancing the position by one.
+     *
+     * @throws IndexOutOfBoundsException if no byte is available
      */
     byte readByte();
 
@@ -160,9 +162,14 @@ public interface RandomInput extends RandomAccess {
     }
 
     /**
-     * Copies length bytes to out.
+     * Copies length bytes to out, advancing both positions.
+     *
+     * @throws IndexOutOfBoundsException if length is negative or exceeds the available bytes
      */
     default void writeTo(RandomOutput out, long length) {
+        if (length < 0 || length > available()) {
+            throw new IndexOutOfBoundsException("Invalid transfer length: " + length);
+        }
         for (int i = 0; i < length; i++) {
             out.writeByte(readByte());
         }

@@ -34,6 +34,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * Reads and writes dex files and containers. Reading does not verify the
+ * checksum or signature stored in the header.
+ */
 public final class DexIO {
     private DexIO() {
     }
@@ -59,6 +63,11 @@ public final class DexIO {
         IndexedSet<Annotation> getAnnotations();
     }
 
+    /**
+     * A lazy view of a dex file. Keep the input array unchanged while using the
+     * cache or its lists. Malformed content may raise {@link InvalidDexFile}
+     * when the affected element is first accessed.
+     */
     public sealed interface DexReaderCache permits DexReader {
         private static <T> T getValue(List<T> section, int index, String name) {
             checkIndex(index, section.size(), name);
@@ -66,6 +75,14 @@ public final class DexIO {
         }
 
         DexVersion version();
+
+        /**
+         * Returns the byte count declared by this header's {@code file_size}.
+         * In a DEX041 container, add it to the current header offset to reach
+         * the next header or the end of the container. Shared data referenced
+         * by this component may lie outside that span.
+         */
+        int getFileSize();
 
         List<String> getStrings();
 
@@ -225,6 +242,10 @@ public final class DexIO {
         }
     }
 
+    /**
+     * Opens a component whose header starts at {@code header_offset} bytes
+     * relative to {@code data_offset} in the input array.
+     */
     public static DexReaderCache readCache(ReadOptions options, byte[] data,
                                            int data_offset, int header_offset) {
         return readCache(options, data, data_offset, header_offset, 0);
@@ -272,6 +293,10 @@ public final class DexIO {
         return read(ReadOptions.defaultOptions(), data, 0, 0);
     }
 
+    /**
+     * Opens all components in order. The container must occupy the entire
+     * remainder of the input array starting at {@code data_offset}.
+     */
     public static DexReaderCache[] readDexContainerCache(ReadOptions options, byte[] data, int data_offset) {
         Objects.requireNonNull(options);
         Objects.requireNonNull(data);
@@ -315,6 +340,11 @@ public final class DexIO {
         return out;
     }
 
+    /**
+     * Appends dex files to {@code dexes} and returns the number of classes
+     * consumed from the start of {@code classes}, leaving that list unchanged.
+     * Set {@code last} to include the final partial batch.
+     */
     public static int balance(WriteOptions options, List<ClassDef> classes,
                               List<Dex> dexes, boolean last) {
         var version = options.getDexVersion();
@@ -325,6 +355,9 @@ public final class DexIO {
         return DexBalancer.balance(classes, dexes, options, last);
     }
 
+    /**
+     * Like {@link #balance}, removing the consumed prefix from {@code classes}.
+     */
     public static void balanceMove(WriteOptions options, List<ClassDef> classes,
                                    List<Dex> dexes, boolean last) {
         int count = balance(options, classes, dexes, last);

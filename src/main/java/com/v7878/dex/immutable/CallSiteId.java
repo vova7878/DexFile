@@ -15,8 +15,6 @@ import java.util.List;
 import java.util.Objects;
 
 public final class CallSiteId implements Comparable<CallSiteId> {
-    // The name is unique per index and keeps entries with the same content
-    // distinct
     private final String name;
     private final MethodHandleId method_handle;
     private final String method_name;
@@ -77,6 +75,11 @@ public final class CallSiteId implements Comparable<CallSiteId> {
         return new CallSiteId(name, method_handle, method_name, method_proto, Converter.toList(extra_arguments));
     }
 
+    /**
+     * Returns the model identifier that distinguishes sites with identical contents.
+     * Unlike {@link #getMethodName()}, this name is not stored in DEX. Reading a
+     * site assigns {@code callsite_} followed by its zero-based table index.
+     */
     public String getName() {
         return name;
     }

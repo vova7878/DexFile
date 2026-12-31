@@ -36,7 +36,6 @@ import static com.v7878.dex.immutable.TypeId.OBJECT;
 import static com.v7878.dex.immutable.TypeId.S;
 import static com.v7878.dex.immutable.TypeId.Z;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
-import static com.v7878.dex.util.Ids.METHOD_HANDLE;
 import static com.v7878.dex.util.Ids.OBJECTS;
 import static com.v7878.dex.util.Ids.THROWABLE;
 import static com.v7878.dex.util.ShortyUtils.invalidShorty;
@@ -79,6 +78,7 @@ import com.v7878.dex.immutable.bytecode.InstructionNrcc;
 import com.v7878.dex.immutable.bytecode.InstructionNv5c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5cc;
 import com.v7878.dex.immutable.bytecode.SwitchPayload;
+import com.v7878.dex.immutable.bytecode.iface.DualReferenceInstruction;
 import com.v7878.dex.immutable.bytecode.iface.RegisterRangeInstruction;
 import com.v7878.dex.immutable.bytecode.iface.SingleReferenceInstruction;
 import com.v7878.dex.immutable.bytecode.iface.VariableFiveRegisterInstruction;
@@ -214,7 +214,7 @@ public final class AnalyzedMethod {
      * @throws IllegalArgumentException if {@code reg} is {@link Register.Undefined}
      */
     public Set<Register> value_sources(Register reg) {
-        return AnalysisUtils.value_sources(this::position, reg);
+        return AnalysisUtils.value_sources(this::position, firstLine, reg);
     }
 
     /**
@@ -225,7 +225,7 @@ public final class AnalyzedMethod {
      *                                  constant register
      */
     public IntSet constant_values(Register reg) {
-        return AnalysisUtils.constant_values(this::position, reg);
+        return AnalysisUtils.constant_values(this::position, firstLine, reg);
     }
 
     /**
@@ -236,7 +236,7 @@ public final class AnalyzedMethod {
      *                                  register
      */
     public LongSet wide_constant_values(Register reg) {
-        return AnalysisUtils.wide_constant_values(this::position, reg);
+        return AnalysisUtils.wide_constant_values(this::position, firstLine, reg);
     }
 
     /**
@@ -247,7 +247,7 @@ public final class AnalyzedMethod {
      *                                  constant register
      */
     public Set<Object> ref_constant_values(Register reg) {
-        return AnalysisUtils.ref_constant_values(this::position, reg);
+        return AnalysisUtils.ref_constant_values(this::position, firstLine, reg);
     }
 
     /**
@@ -461,17 +461,11 @@ public final class AnalyzedMethod {
                 current.accessProto(opcode == INVOKE_STATIC_RANGE ?
                         ref.getProto() : ref.instanceProto());
             }
-            case INVOKE_POLYMORPHIC -> {
-                var tmp = (InstructionNv5cc) insn;
-                var ref = (ProtoId) tmp.getReference2();
-
-                current.accessProto(ref.insertThis(METHOD_HANDLE));
-            }
-            case INVOKE_POLYMORPHIC_RANGE -> {
-                var tmp = (InstructionNrcc) insn;
-                var ref = (ProtoId) tmp.getReference2();
-
-                current.accessProto(ref.insertThis(METHOD_HANDLE));
+            case INVOKE_POLYMORPHIC, INVOKE_POLYMORPHIC_RANGE -> {
+                var tmp = (DualReferenceInstruction) insn;
+                var method = (MethodId) tmp.getReference1();
+                var proto = (ProtoId) tmp.getReference2();
+                current.accessProto(proto.insertThis(method.getDeclaringClass()));
             }
             case INVOKE_CUSTOM -> {
                 var tmp = (InstructionNv5c) insn;
@@ -1677,13 +1671,9 @@ public final class AnalyzedMethod {
                 thiz = false;
                 assert arg.isReference();
                 if (check_this) {
-                    int ithis_reg = regs[reg_index];
-                    var this_reg = current.before().at(ithis_reg);
-                    // TODO: In Android there is a rather complex
-                    //  check here depending on the type of call
-                    if (!this_reg.isInitializedRef()) {
-                        throw unexpectedReg(current, ithis_reg, this_reg);
-                    }
+                    // The receiver must be assignable to the callee's
+                    // declaring class
+                    verifyReg(resolver, current, regs[reg_index], arg);
                 }
             } else {
                 int ireg;
@@ -1713,12 +1703,10 @@ public final class AnalyzedMethod {
                 thiz = false;
                 assert arg.isReference();
                 if (check_this) {
-                    var this_reg = current.before().at(ireg);
-                    // TODO: In Android there is a rather complex
-                    //  check here depending on the type of call
-                    if (!this_reg.isInitializedRef()) {
-                        throw unexpectedReg(current, ireg, this_reg);
-                    }
+                    // The receiver must be assignable to the callee's
+                    // declaring class, the five-register form's own
+                    // receiver check
+                    verifyReg(resolver, current, ireg, arg);
                 }
             } else {
                 verifyReg(resolver, current, ireg, arg);
@@ -2255,11 +2243,11 @@ public final class AnalyzedMethod {
                 if (eq_pass && argt == 0b10) {
                     var k1 = reg1.getConstantKind();
                     var k2 = reg2.getConstantKind();
-                    if (k1 != null && k2 != null && k1 != k2) {
-                        if (k1 != REFERENCE && k2 != REFERENCE) {
-                            // Both registers are ref constants of different types
-                            eq_pass = false;
-                        }
+                    if (k1 != null && k2 != null) {
+                        var base1 = k1.withoutNull();
+                        var base2 = k2.withoutNull();
+                        eq_pass = (k1.isMaybeNullRef() && k2.isMaybeNullRef())
+                                || base1 == base2 || base1 == REFERENCE || base2 == REFERENCE;
                     }
                 }
                 // Both arguments are the same

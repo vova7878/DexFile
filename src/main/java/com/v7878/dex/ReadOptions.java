@@ -55,6 +55,14 @@ public final class ReadOptions extends DexOptions<ReadOptions> {
         return method_bodies;
     }
 
+    /**
+     * Returns a copy that controls whether method bodies are read. Enabled by default.
+     * <p>
+     * When disabled, methods with code have a non-executable placeholder with no
+     * instructions, try blocks or debug items. Parameter names from debug information
+     * are omitted even when debug information is enabled. Methods without code
+     * retain a {@code null} implementation.
+     */
     public ReadOptions withMethodBodies(boolean method_bodies) {
         return new ReadOptions(api, art, odex, expanded, experimental_lambda, hiddenapi,
                 debug_info, annotations, field_values, method_bodies);

@@ -2,45 +2,51 @@ package com.v7878.collections;
 
 import com.v7878.dex.util.EmptyArrays;
 
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.function.Consumer;
-import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
 /**
- * The {@link IndexedSet} implementation.
- * <p>
- * A mutation invalidates every index: the surviving elements shift.
- * A frozen set never mutates again, and the windows of
- * {@link #subSet(int, int)} share its content with no copying.
+ * An indexed set with constant-time positional access and logarithmic lookup.
+ * Insertion and removal can shift subsequent indices.
  */
 public final class ArrayIndexedSet<E extends Comparable<? super E>>
         extends AbstractIndexedSet<E> {
     private Object[] array;
-    private int offset;
+    private final int offset;
     private int size;
-    private boolean ro;
+    private boolean frozen;
+    private int revision;
 
+    /**
+     * Creates an empty writable set.
+     */
     public ArrayIndexedSet() {
         this(0);
     }
 
+    /**
+     * Creates an empty writable set with the requested capacity.
+     * Nonpositive capacities reserve no space.
+     */
     public ArrayIndexedSet(int initialCapacity) {
         this.array = initialCapacity <= 0 ? EmptyArrays.OBJECT
                 : new Object[initialCapacity];
         this.offset = 0;
         this.size = 0;
-        this.ro = false;
+        this.frozen = false;
     }
 
     /**
-     * Always a writable copy of {@code other}'s window.
+     * Creates a writable shallow copy, even if {@code other} is frozen.
      */
     public ArrayIndexedSet(ArrayIndexedSet<E> other) {
         var length = other.size;
@@ -48,20 +54,19 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         if (length == 0) {
             this.array = EmptyArrays.OBJECT;
         } else {
-            this.array = Arrays.copyOfRange(other.array,
-                    other.offset, other.offset + length);
+            this.array = other.toArray();
         }
         this.offset = 0;
-        this.ro = false;
+        this.frozen = false;
+        this.revision = 0;
     }
 
-    // Every window shares a frozen parent's array, so a non-zero
-    // offset always implies ro
-    ArrayIndexedSet(Object[] array, int offset, int size, boolean ro) {
+    // Only frozen windows may have a nonzero offset.
+    ArrayIndexedSet(Object[] array, int offset, int size, boolean frozen) {
         this.array = array;
         this.offset = offset;
         this.size = size;
-        this.ro = ro;
+        this.frozen = frozen;
     }
 
     private static final ArrayIndexedSet<?> EMPTY = new ArrayIndexedSet<>(
@@ -86,30 +91,42 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
     @Override
     public ArrayIndexedSet<E> duplicate() {
-        return ro ? this : new ArrayIndexedSet<>(this);
+        return frozen ? this : new ArrayIndexedSet<>(this);
     }
 
     @Override
     public ArrayIndexedSet<E> freeze() {
-        if (ro) {
+        if (frozen) {
             return this;
         }
         trimToSize();
-        ro = true;
+        frozen = true;
         return this;
     }
 
     @Override
     boolean isFrozen() {
-        return ro;
+        return frozen;
     }
 
     private void checkWritable() {
-        if (ro) {
+        if (frozen) {
             throw new UnsupportedOperationException();
         }
     }
 
+    private void checkUnmodified(int expected) {
+        checkWritable();
+        if (revision != expected) {
+            throw new ConcurrentModificationException();
+        }
+    }
+
+    /**
+     * Reserves space for at least {@code minCapacity} elements.
+     *
+     * @throws UnsupportedOperationException if frozen
+     */
     public void ensureCapacity(int minCapacity) {
         checkWritable();
         if (array.length - offset < minCapacity) {
@@ -117,6 +134,12 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         }
     }
 
+    /**
+     * Releases unused capacity.
+     *
+     * @return whether capacity decreased
+     * @throws UnsupportedOperationException if frozen
+     */
     public boolean trimToSize() {
         checkWritable();
         int length = offset + size;
@@ -181,7 +204,6 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
     @Override
     public boolean containsExactly(E element) {
-        Objects.requireNonNull(element);
         int i = indexOf(element);
         return i >= 0 && Objects.equals(elementAt(i), element);
     }
@@ -197,24 +219,16 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     }
 
     private void insertAt(int index, E element) {
+        checkWritable();
         array = ArraySupport.insert(array, offset + size,
                 offset + index, element);
         size++;
-    }
-
-    private void removeAtRaw(int index) {
-        int from = offset + index + 1;
-        int end = offset + size;
-        if (from < end) {
-            System.arraycopy(array, from, array, offset + index, end - from);
-        }
-        size--;
+        revision++;
     }
 
     @Override
     public boolean add(E element) {
         checkWritable();
-        Objects.requireNonNull(element);
         int i = indexOf(element);
         if (i >= 0) {
             return false;
@@ -245,7 +259,6 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     @Override
     public E remove(E element) {
         checkWritable();
-        Objects.requireNonNull(element);
         int i = indexOf(element);
         if (i >= 0) {
             return removeAt(i);
@@ -256,10 +269,9 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     @Override
     public boolean removeExactly(E element) {
         checkWritable();
-        Objects.requireNonNull(element);
         int i = indexOf(element);
         if (i >= 0 && Objects.equals(elementAt(i), element)) {
-            removeAtRaw(i);
+            removeAtRange(i, i + 1);
             return true;
         }
         return false;
@@ -270,7 +282,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         checkWritable();
         Objects.checkIndex(index, size);
         var out = elementAt(index);
-        removeAtRaw(index);
+        removeAtRange(index, index + 1);
         return out;
     }
 
@@ -278,23 +290,18 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     public boolean removeAtRange(int fromIndex, int toIndex) {
         checkWritable();
         Objects.checkFromToIndex(fromIndex, toIndex, size);
-        if (toIndex <= fromIndex) {
+        if (fromIndex == toIndex) {
             return false;
         }
-        if (toIndex < size) {
-            // The roles are swapped on purpose: 'toIndex' is the source and
-            // 'fromIndex' the destination of this copy
-            System.arraycopy(array, offset + toIndex, array, offset + fromIndex,
-                    size - toIndex);
-        }
+        ArraySupport.removeRange(array, size, fromIndex, toIndex);
         size -= toIndex - fromIndex;
+        revision++;
         return true;
     }
 
     @Override
     public void clear() {
-        checkWritable();
-        size = 0;
+        removeAtRange(0, size);
     }
 
     @Override
@@ -305,10 +312,9 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         checkWritable();
         if (size == 0 && elements instanceof ArrayIndexedSet<?> set) {
             if (set.size > 0) {
-                array = Arrays.copyOfRange(set.array,
-                        set.offset, set.offset + set.size);
-                offset = 0;
+                array = set.toArray();
                 size = set.size;
+                revision++;
                 return true;
             }
             return false;
@@ -330,7 +336,9 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
             Objects.requireNonNull(element);
             int i = indexOf(element);
             if (i >= 0) {
+                checkWritable();
                 array[offset + i] = element;
+                revision++;
             } else {
                 insertAt(~i, element);
             }
@@ -383,63 +391,50 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         checkWritable();
         Objects.requireNonNull(fromComparison);
         Objects.requireNonNull(toComparison);
+        int expected = revision;
         int lo = fromInclusive ? lowerBound(fromComparison)
                 : upperBound(fromComparison);
         int hi = toInclusive ? upperBound(toComparison)
                 : lowerBound(toComparison);
+        checkUnmodified(expected);
         return lo < hi && removeAtRange(lo, hi);
     }
 
-    /**
-     * The shared removeAll/retainAll walk: the sorted argument orders and
-     * this set's window are walked in lockstep and the window compacted
-     * in place, keeping the elements whose order occurs in the argument
-     * exactly when {@code keep} is set.
-     */
-    private boolean bulkFilter(Iterable<?> elements, boolean keep) {
+    @Override
+    public boolean removeIf(Predicate<? super E> filter) {
+        return removeIf(filter, false);
+    }
+
+    private boolean removeIf(Predicate<? super E> filter, boolean descending) {
         checkWritable();
-        Object[] orders = sortedOrdersOf(elements);
-        int w = 0, j = 0;
-        boolean modified = false;
+        Objects.requireNonNull(filter);
+        int expected = revision;
+        var removed = new BitSet();
         for (int i = 0; i < size; i++) {
-            E element = elementAt(i);
-            while (j < orders.length && compareKeys(orders[j], element) < 0) {
-                j++;
+            int index = descending ? size - 1 - i : i;
+            if (filter.test(elementAt(index))) {
+                removed.set(index);
             }
-            boolean match = j < orders.length
-                    && compareKeys(orders[j], element) == 0;
-            if (match == keep) {
-                array[offset + w++] = element;
-            } else {
-                modified = true;
-            }
+            checkUnmodified(expected);
         }
-        size = w;
-        return modified;
+        return removeMarked(removed);
     }
 
-    /**
-     * The argument's elements as a naturally sorted array: the sorted
-     * window of an {@link ArrayIndexedSet} argument, a sorted copy of
-     * any other iterable.
-     */
-    static Object[] sortedOrdersOf(Iterable<?> elements) {
-        if (elements instanceof ArrayIndexedSet<?> set) {
-            return Arrays.copyOfRange(set.array,
-                    set.offset, set.offset + set.size);
-        }
-        var buffer = new ArrayList<>();
-        for (var element : elements) {
-            buffer.add(element);
-        }
-        Object[] orders = buffer.toArray();
-        Arrays.sort(orders);
-        return orders;
+    private boolean bulkFilter(Iterable<?> elements, boolean retain) {
+        checkWritable();
+        int expected = revision;
+        var removed = ArraySupport.removals(array, size, elements, retain);
+        checkUnmodified(expected);
+        return removeMarked(removed);
     }
 
-    @SuppressWarnings("unchecked")
-    static int compareKeys(Object key, Object element) {
-        return ((Comparable<Object>) key).compareTo(element);
+    private boolean removeMarked(BitSet removed) {
+        if (removed.isEmpty()) {
+            return false;
+        }
+        size = ArraySupport.compact(array, size, removed);
+        revision++;
+        return true;
     }
 
     @Override
@@ -456,33 +451,25 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
     @Override
     public E lower(E e) {
-        Objects.requireNonNull(e);
-        int i = indexOf(e);
-        i = i >= 0 ? i - 1 : ~i - 1;
+        int i = lowerBoundOf(e) - 1;
         return i >= 0 ? elementAt(i) : null;
     }
 
     @Override
     public E floor(E e) {
-        Objects.requireNonNull(e);
-        int i = indexOf(e);
-        i = i >= 0 ? i : ~i - 1;
+        int i = upperBoundOf(e) - 1;
         return i >= 0 ? elementAt(i) : null;
     }
 
     @Override
     public E ceiling(E e) {
-        Objects.requireNonNull(e);
-        int i = indexOf(e);
-        i = i >= 0 ? i : ~i;
+        int i = lowerBoundOf(e);
         return i < size ? elementAt(i) : null;
     }
 
     @Override
     public E higher(E e) {
-        Objects.requireNonNull(e);
-        int i = indexOf(e);
-        i = i >= 0 ? i + 1 : ~i;
+        int i = upperBoundOf(e);
         return i < size ? elementAt(i) : null;
     }
 
@@ -493,7 +480,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
             return null;
         }
         var out = elementAt(0);
-        removeAtRaw(0);
+        removeAtRange(0, 1);
         return out;
     }
 
@@ -504,7 +491,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
             return null;
         }
         var out = elementAt(size - 1);
-        removeAtRaw(size - 1);
+        removeAtRange(size - 1, size);
         return out;
     }
 
@@ -564,7 +551,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
     private ArrayIndexedSet<E> window(int fromIndex, int toIndex) {
         Objects.checkFromToIndex(fromIndex, toIndex, size);
-        if (ro) {
+        if (frozen) {
             return new ArrayIndexedSet<>(array, offset + fromIndex,
                     toIndex - fromIndex, true);
         }
@@ -588,7 +575,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         Objects.requireNonNull(fromElement);
         Objects.requireNonNull(toElement);
         if (fromElement.compareTo(toElement) > 0) {
-            throw new IllegalArgumentException("fromElement > toElement");
+            throw new IllegalArgumentException("Start element follows end element");
         }
         int lo = fromInclusive ? lowerBoundOf(fromElement)
                 : upperBoundOf(fromElement);
@@ -652,72 +639,14 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
     @Override
     public Iterator<E> iterator() {
-        return new Iterator<>() {
-            int cursor;       // Index of next element to return
-            int lastRet = -1; // Index of last element returned; -1 if no such
-
-            @Override
-            public boolean hasNext() {
-                return cursor < size;
-            }
-
-            @Override
-            public E next() {
-                int i = cursor;
-                if (i >= size) {
-                    throw new NoSuchElementException();
-                }
-                cursor = i + 1;
-                return elementAt(lastRet = i);
-            }
-
-            @Override
-            public void remove() {
-                checkWritable();
-                int i = lastRet;
-                if (i < 0) {
-                    throw new IllegalStateException();
-                }
-                removeAt(i);
-                cursor = i;
-                lastRet = -1;
-            }
-        };
+        return ArraySupport.iterator(this::size, this::elementAt, false,
+                this::checkWritable, this::removeAt);
     }
 
     @Override
     public Iterator<E> descendingIterator() {
-        return new Iterator<>() {
-            int cursor = size; // Index of the next element, going down
-            int lastRet = -1;
-
-            @Override
-            public boolean hasNext() {
-                return cursor > 0;
-            }
-
-            @Override
-            public E next() {
-                int i = cursor - 1;
-                if (i < 0) {
-                    throw new NoSuchElementException();
-                }
-                cursor = i;
-                return elementAt(lastRet = i);
-            }
-
-            @Override
-            public void remove() {
-                checkWritable();
-                int i = lastRet;
-                if (i < 0) {
-                    throw new IllegalStateException();
-                }
-                removeAt(i);
-                cursor = i;
-                lastRet = -1;
-            }
-        };
+        return ArraySupport.iterator(this::size, this::elementAt, true,
+                this::checkWritable, this::removeAt);
     }
 
     @Override
@@ -737,7 +666,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
     public Spliterator<E> spliterator() {
         int flags = Spliterator.ORDERED | Spliterator.SORTED
                 | Spliterator.DISTINCT | Spliterator.NONNULL;
-        if (ro) {
+        if (frozen) {
             flags |= Spliterator.IMMUTABLE;
         }
         return Spliterators.spliterator(iterator(), size(), flags);
@@ -745,36 +674,18 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
     @Override
     public Object[] toArray() {
-        return Arrays.copyOfRange(array, offset, offset + size);
+        return Arrays.copyOfRange(array, offset, offset + size, Object[].class);
     }
 
     @Override
     @SuppressWarnings("unchecked")
-    public <T> T[] toArray(T[] a) {
-        Objects.requireNonNull(a);
-        if (a.length < size) {
-            T[] out = Arrays.copyOf(a, size);
-            for (int i = 0; i < size; i++) {
-                out[i] = (T) array[offset + i];
-            }
-            return out;
-        }
+    public <T> T[] toArray(T[] array) {
+        T[] out = array.length < size ? Arrays.copyOf(array, size) : array;
         for (int i = 0; i < size; i++) {
-            a[i] = (T) array[offset + i];
+            out[i] = (T) this.array[offset + i];
         }
-        if (a.length > size) {
-            a[size] = null;
-        }
-        return a;
-    }
-
-    @Override
-    @SuppressWarnings("unchecked")
-    public <T> T[] toArray(IntFunction<T[]> generator) {
-        Objects.requireNonNull(generator);
-        T[] out = generator.apply(size);
-        for (int i = 0; i < size; i++) {
-            out[i] = (T) array[offset + i];
+        if (out.length > size) {
+            out[size] = null;
         }
         return out;
     }
@@ -824,7 +735,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
         @Override
         public IndexedSet<E> duplicate() {
-            return set.duplicate().descendingSet();
+            return isFrozen() ? this : set.duplicate().descendingSet();
         }
 
         @Override
@@ -889,6 +800,11 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         }
 
         @Override
+        public boolean removeIf(Predicate<? super E> filter) {
+            return set.removeIf(filter, true);
+        }
+
+        @Override
         public boolean removeAll(Iterable<?> elements) {
             return set.removeAll(elements);
         }
@@ -900,19 +816,19 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
 
         @Override
         public boolean removeRange(E fromElement, E toElement) {
-            return set.removeRange(fromElement, toElement);
+            return removeRange(fromElement, true, toElement, false);
         }
 
         @Override
         public boolean removeRange(E fromElement, boolean fromInclusive,
                                    E toElement, boolean toInclusive) {
-            return set.removeRange(fromElement, fromInclusive, toElement, toInclusive);
+            return set.removeRange(toElement, toInclusive, fromElement, fromInclusive);
         }
 
         @Override
         public boolean removeRange(ToIntFunction<? super E> fromComparison,
                                    ToIntFunction<? super E> toComparison) {
-            return set.removeRange(fromComparison, toComparison);
+            return removeRange(fromComparison, true, toComparison, false);
         }
 
         @Override
@@ -920,8 +836,8 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
                                    boolean fromInclusive,
                                    ToIntFunction<? super E> toComparison,
                                    boolean toInclusive) {
-            return set.removeRange(fromComparison, fromInclusive,
-                    toComparison, toInclusive);
+            return set.removeRange(toComparison, toInclusive,
+                    fromComparison, fromInclusive);
         }
 
         @Override
@@ -1060,7 +976,9 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         @Override
         public IndexedSet<E> subSet(ToIntFunction<? super E> fromComparison,
                                     ToIntFunction<? super E> toComparison) {
-            return set.subSet(fromComparison, toComparison).descendingSet();
+            int from = lowerBound(fromComparison);
+            int to = lowerBound(toComparison);
+            return subSet(from, Math.max(from, to));
         }
 
         @Override
@@ -1079,7 +997,7 @@ public final class ArrayIndexedSet<E extends Comparable<? super E>>
         public Spliterator<E> spliterator() {
             int flags = Spliterator.ORDERED | Spliterator.DISTINCT
                     | Spliterator.NONNULL;
-            if (set.ro) {
+            if (set.frozen) {
                 flags |= Spliterator.IMMUTABLE;
             }
             return Spliterators.spliterator(iterator(), size(), flags);

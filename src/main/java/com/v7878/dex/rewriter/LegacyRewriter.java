@@ -51,10 +51,12 @@ public class LegacyRewriter extends DexRewriter {
     }
 
     private static Integer debugLabel(int offset, IntSet positions, int after) {
-        // TODO: Choosing the right location for debug elements within instructions
         int index = positions.indexOf(offset);
         if (index < 0) {
-            index = ~index - 1;
+            // Продвигаем элемент на следующую инструкцию, если он попадает мимо точной границы.
+            // TODO: это не совсем правильно, если есть несколько
+            //  элементов на разных позициях внутри одной инструкции
+            index = ~index;
         }
         if (index >= positions.size()) {
             return after;

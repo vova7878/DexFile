@@ -20,6 +20,7 @@ import com.v7878.dex.immutable.ProtoId;
 import com.v7878.dex.immutable.TryBlock;
 import com.v7878.dex.immutable.TypeId;
 import com.v7878.dex.immutable.bytecode.Instruction;
+import com.v7878.dex.immutable.bytecode.InstructionN0ci;
 import com.v7878.dex.immutable.bytecode.InstructionN1c;
 import com.v7878.dex.immutable.bytecode.InstructionN2c;
 import com.v7878.dex.immutable.bytecode.InstructionNrc;
@@ -27,6 +28,7 @@ import com.v7878.dex.immutable.bytecode.InstructionNrcc;
 import com.v7878.dex.immutable.bytecode.InstructionNv4c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5c;
 import com.v7878.dex.immutable.bytecode.InstructionNv5cc;
+import com.v7878.dex.immutable.bytecode.InstructionRaw0c;
 import com.v7878.dex.immutable.debug.DebugItem;
 import com.v7878.dex.immutable.debug.StartLocal;
 import com.v7878.dex.immutable.value.EncodedAnnotation;
@@ -44,6 +46,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 
+/**
+ * Rewrites an immutable dex model through overridable hooks.
+ * When multiple elements of an indexed set rewrite to the same comparison key,
+ * only the first result in the source set's iteration order is kept.
+ * The class list retains duplicate types.
+ */
 public class DexRewriter {
     private static <T> List<T> rewriteList(List<? extends T> list, Function<T, T> rewriter) {
         return Converter.transform(list, value ->
@@ -215,7 +223,21 @@ public class DexRewriter {
         };
     }
 
+    /**
+     * Maps each explicit reference operand through {@link #rewriteReference}, preserving
+     * the opcode, reference kinds and all other operands. Raw words are not decoded.
+     * Overrides must preserve instruction width unless the method layout is rebuilt.
+     */
     public Instruction rewriteInstruction(Instruction value) {
+        if (value instanceof InstructionN0ci i) {
+            var type = i.getReferenceType1();
+            return InstructionN0ci.of(
+                    i.getOpcode(),
+                    i.getError(),
+                    type,
+                    rewriteReference(type, i.getReference1())
+            );
+        }
         if (value instanceof InstructionN1c i) {
             return InstructionN1c.of(
                     i.getOpcode(),
@@ -284,6 +306,14 @@ public class DexRewriter {
                     rewriteReference(i.getReferenceType2(), i.getReference2())
             );
         }
+        if (value instanceof InstructionRaw0c i) {
+            var type = i.getReferenceType1();
+            return InstructionRaw0c.of(
+                    i.getOpcode(),
+                    type,
+                    rewriteReference(type, i.getReference1())
+            );
+        }
         return value;
     }
 
@@ -306,7 +336,7 @@ public class DexRewriter {
     public DebugItem rewriteDebugItem(DebugItem value) {
         if (value instanceof StartLocal local) {
             return StartLocal.of(local.getRegister(), local.getName(),
-                    rewriteTypeId(local.getType()), local.getSignature());
+                    rewriteNullable(local.getType(), this::rewriteTypeId), local.getSignature());
         }
         return value;
     }

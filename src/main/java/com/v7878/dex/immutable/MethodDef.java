@@ -84,6 +84,7 @@ public final class MethodDef extends MemberDef implements Comparable<MethodDef> 
         // Android decides that a method is a constructor by either the 'constructor'
         // flag or one of the special names (<init> or <clinit>). The special name is
         // required, but the flag is optional.
+        MemberId.checkName(name);
         switch (name) {
             case "<init>" -> {
                 if ((access_flags & ACC_STATIC) != 0) {

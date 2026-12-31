@@ -24,7 +24,13 @@ public final class SwitchPayload extends Instruction implements SwitchPayloadIns
         super(Preconditions.checkFormat(opcode, "SwitchPayload",
                 PackedSwitchPayload, SparseSwitchPayload,
                 MPackedSwitchPayload, MSparseSwitchPayload));
-        this.elements = Objects.requireNonNull(elements).freeze();
+        Objects.requireNonNull(elements);
+        if (opcode.format() == MPackedSwitchPayload || opcode.format() == MSparseSwitchPayload) {
+            for (var element : elements) {
+                Preconditions.checkShortCodeOffset(element.getOffset());
+            }
+        }
+        this.elements = elements.freeze();
     }
 
     @Internal
@@ -34,13 +40,15 @@ public final class SwitchPayload extends Instruction implements SwitchPayloadIns
 
     /**
      * {@code null} is treated as an empty collection.
+     *
+     * @throws IllegalArgumentException if a milestone switch target offset does not fit
+     *                                  in a signed 16-bit code-unit displacement
      */
     public static SwitchPayload of(Opcode opcode, Iterable<SwitchElement> elements) {
         Preconditions.checkFormat(opcode, "SwitchPayload",
                 PackedSwitchPayload, SparseSwitchPayload,
                 MPackedSwitchPayload, MSparseSwitchPayload);
         var result = MemberUtils.toSwitchElementSet(elements);
-        // TODO: check branch offset for milestone payloads
         return new SwitchPayload(opcode, switch (opcode.format()) {
             case MPackedSwitchPayload, PackedSwitchPayload ->
                     Preconditions.checkSequentialOrderedKeys(result);

@@ -373,6 +373,7 @@ public class DexWriter implements StringIndexer, InstructionContext {
             start_pos = 0;
             // Offset 0 is reserved
             data_buffer.addPosition(DATA_SECTION_ALIGNMENT);
+            map.compact_owned_data_begin = data_buffer.position();
         }
 
         // Write code item first to minimize the space required for encoded methods
@@ -410,7 +411,6 @@ public class DexWriter implements StringIndexer, InstructionContext {
             assert primary && map.header_off == 0;
             map.file_size = main_end; // main without data
             map.data_size = end_pos - start_pos;
-            map.compact_owned_data_begin = 0;
             map.compact_owned_data_end = map.data_size;
         } else {
             assert primary && map.header_off == 0;
@@ -488,8 +488,13 @@ public class DexWriter implements StringIndexer, InstructionContext {
     }
 
     public void writeChecksums() {
-        WriterUtils.writeChecksums((ByteArrayIO) main_buffer,
-                map.header_off, map.file_size);
+        if (isCompact()) {
+            WriterUtils.writeCompactChecksums((ByteArrayIO) main_buffer,
+                    map.file_size, map.data_off, map.data_size);
+        } else {
+            WriterUtils.writeChecksums((ByteArrayIO) main_buffer,
+                    map.header_off, map.file_size);
+        }
     }
 
     @Override
@@ -1726,7 +1731,7 @@ public class DexWriter implements StringIndexer, InstructionContext {
 
             offsets.writeInt(data_buffer.position() - start);
             for (int flag : tmp) {
-                data_buffer.writeULeb128(flag);
+                data_buffer.writeULeb128(LegacyHiddenApiFlags.encodeSection(options.getTargetApi(), flag));
             }
         }
         offsets.position(start);

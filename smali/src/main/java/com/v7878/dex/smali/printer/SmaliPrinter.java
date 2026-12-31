@@ -3,6 +3,9 @@ package com.v7878.dex.smali.printer;
 import static com.v7878.dex.DexConstants.ACC_FINAL;
 import static com.v7878.dex.DexConstants.ACC_PRIVATE;
 import static com.v7878.dex.DexConstants.ACC_STATIC;
+import static com.v7878.dex.DexConstants.HIDDENAPI_FLAG_CORE_PLATFORM_API;
+import static com.v7878.dex.DexConstants.HIDDENAPI_FLAG_TEST_API;
+import static com.v7878.dex.DexConstants.HIDDENAPI_LIST_MASK;
 import static com.v7878.dex.util.Checks.shouldNotReachHere;
 
 import com.v7878.collections.IndexedSet;
@@ -100,6 +103,7 @@ import com.v7878.dex.immutable.value.EncodedType;
 import com.v7878.dex.immutable.value.EncodedValue;
 import com.v7878.dex.smali.SmaliIO;
 import com.v7878.dex.smali.SmaliOptions;
+import com.v7878.dex.smali.parser.HiddenApiFlags;
 import com.v7878.dex.util.Formatter;
 
 import java.io.PrintWriter;
@@ -296,6 +300,7 @@ public final class SmaliPrinter {
     private void printField(FieldDef field) {
         out.append(".field ");
         printFlags(AccessFlag.getAccessFlagsForField(field.getAccessFlags()));
+        printRestrictions(field.getHiddenApiFlags());
         out.simpleName(field.getName());
         out.append(':');
         printType(field.getType());
@@ -311,6 +316,19 @@ public final class SmaliPrinter {
             printAnnotations(field.getAnnotations());
             out.deindent();
             out.append(".end field").newline();
+        }
+    }
+
+    private void printRestrictions(int flags) {
+        int list = flags & HIDDENAPI_LIST_MASK;
+        if (list != 0) {
+            out.append(HiddenApiFlags.LISTS.get(list)).append(' ');
+        }
+        if ((flags & HIDDENAPI_FLAG_CORE_PLATFORM_API) != 0) {
+            out.append("core-platform-api ");
+        }
+        if ((flags & HIDDENAPI_FLAG_TEST_API) != 0) {
+            out.append("test-api ");
         }
     }
 
@@ -376,10 +394,8 @@ public final class SmaliPrinter {
         } else if (value instanceof EncodedChar v) {
             out.quoted(v.getValue());
         } else if (value instanceof EncodedFloat v) {
-            // TODO: This is not an exact value
             out.append(Float.toString(v.getValue())).append('f');
         } else if (value instanceof EncodedDouble v) {
-            // TODO: This is not an exact value
             out.append(Double.toString(v.getValue()));
         } else if (value instanceof EncodedNull) {
             out.append("null");
@@ -588,6 +604,7 @@ public final class SmaliPrinter {
         analysisFailure = null;
         out.append(".method ");
         printFlags(AccessFlag.getAccessFlagsForMethod(method.getAccessFlags()));
+        printRestrictions(method.getHiddenApiFlags());
         out.simpleName(method.getName());
         out.append('(');
         for (Parameter parameter : method.getParameters()) {
@@ -600,7 +617,7 @@ public final class SmaliPrinter {
         var impl = method.getImplementation();
         out.indent();
         if (impl == null) {
-            printParameters(method, true);
+            printParameters(method);
             printAnnotations(method.getAnnotations());
         } else {
             printBody(method, impl);
@@ -609,13 +626,7 @@ public final class SmaliPrinter {
         out.append(".end method").newline();
     }
 
-    /**
-     * Prints the {@code .param} directives of the method. A bodiless method
-     * has no register file, so its parameters are printed commented out –
-     * the grammar rejects a live {@code .param} without a register
-     * directive.
-     */
-    private void printParameters(MethodDef method, boolean bodiless) {
+    private void printParameters(MethodDef method) {
         int p = (method.getAccessFlags() & ACC_STATIC) == 0 ? 1 : 0;
         for (Parameter parameter : method.getParameters()) {
             boolean withName = options.hasDebugInfo()
@@ -623,9 +634,6 @@ public final class SmaliPrinter {
             if (!withName && parameter.getAnnotations().isEmpty()) {
                 p += parameter.getType().getRegisterCount();
                 continue;
-            }
-            if (bodiless) {
-                out.startComment();
             }
             out.append(".param p").append(p);
             if (withName) {
@@ -640,9 +648,6 @@ public final class SmaliPrinter {
                 printAnnotations(parameter.getAnnotations());
                 out.deindent();
                 out.append(".end param").newline();
-            }
-            if (bodiless) {
-                out.endComment();
             }
             p += parameter.getType().getRegisterCount();
         }
@@ -920,7 +925,7 @@ public final class SmaliPrinter {
             out.append(".registers ").append(totalRegs).newline();
         }
 
-        printParameters(method, false);
+        printParameters(method);
         printAnnotations(method.getAnnotations());
         if (options.hasAnalysisInfo()) {
             if (analysis != null) {
@@ -1536,13 +1541,6 @@ public final class SmaliPrinter {
         }
     }
 
-    /**
-     * A packed payload the parser cannot reassemble is printed as a
-     * comment: one whose keys are not the int sequence
-     * {@code first, first+1, ...} (possible only in a hand-built model),
-     * or one whose key range {@code first + count} overflows an int,
-     * which the parser rejects with an assertion.
-     */
     private static boolean reassemblable(SwitchPayload payload) {
         if (payload.getOpcode() == Opcode.SPARSE_SWITCH_PAYLOAD
                 || payload.getOpcode() == Opcode.M_SPARSE_SWITCH_PAYLOAD) {
@@ -1552,15 +1550,14 @@ public final class SmaliPrinter {
         if (elements.isEmpty()) {
             return true;
         }
-        long first = elements.first().getKey();
-        int index = 0;
+        long expected = elements.first().getKey();
         for (SwitchElement element : elements) {
-            if (element.getKey() != (int) (first + index)) {
+            if (element.getKey() != expected) {
                 return false;
             }
-            index++;
+            expected++;
         }
-        return first + elements.size() <= Integer.MAX_VALUE;
+        return true;
     }
 
     private boolean collectElementLabels(SwitchPayload payload, int base, IntSet anchors) {

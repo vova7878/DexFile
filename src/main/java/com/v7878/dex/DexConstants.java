@@ -107,7 +107,8 @@ public final class DexConstants {
     public static final int VISIBILITY_RUNTIME = 0x01;
     public static final int VISIBILITY_SYSTEM = 0x02;
 
-    // restriction flags
+    // Hidden API flags in the model and in API 31+ class data sections
+    public static final int HIDDENAPI_LIST_MASK = 0x0f;
     public static final int HIDDENAPI_FLAG_SDK = 0;
     public static final int HIDDENAPI_FLAG_UNSUPPORTED = 1;
     public static final int HIDDENAPI_FLAG_BLOCKED = 2;
@@ -116,6 +117,22 @@ public final class DexConstants {
     public static final int HIDDENAPI_FLAG_MAX_TARGET_Q = 5;
     public static final int HIDDENAPI_FLAG_MAX_TARGET_R = 6;
     public static final int HIDDENAPI_FLAG_MAX_TARGET_S = 7;
+
+    public static final int HIDDENAPI_FLAG_CORE_PLATFORM_API = 0x10;
+    public static final int HIDDENAPI_FLAG_TEST_API = 0x20;
+
+    // Hidden API flags in API 29 and 30 class data sections
+    public static final int HIDDENAPI_V1_LIST_MASK = 0x07;
+    public static final int HIDDENAPI_V1_CORE_PLATFORM_API = 0x08;
+    public static final int HIDDENAPI_V1_TEST_API = 0x10;
+
+    // API 28 restrictions packed into member access flags
+    public static final int HIDDENAPI_P_WHITELIST = 0;
+    public static final int HIDDENAPI_P_LIGHT_GREYLIST = 1;
+    public static final int HIDDENAPI_P_DARK_GREYLIST = 2;
+    public static final int HIDDENAPI_P_BLACKLIST = 3;
+    public static final int HIDDENAPI_P_SECOND_BIT = 0x20;
+    public static final int HIDDENAPI_P_NATIVE_SECOND_BIT = 0x200;
 
     // legacy annotation value tags (dex 012/013)
     public static final int LEGACY_VALUE_LITERAL = 0x80;
